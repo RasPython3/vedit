@@ -4693,7 +4693,7 @@
           // handle audio first, process in background
           console.log(promises);
           let timings = [];
-          let handlingSources = new Map();
+          let handlingSources = [];
           for (let layer of this.layers) {
             let timing = [];
             for (let src of layer) {
@@ -4712,6 +4712,7 @@
               }
             }
             timings.push(timing);
+            handlingSources.push(new Map());
           }
           let audioPromise = audioCtx.startRendering();
           console.log("start audio encoding in background");
@@ -4753,21 +4754,22 @@
           progress.value = 0;
           progress.setAttribute("max", this.ms);
           let curFrame = 0;
-          while (this.ms >= curFrame * 1000 / this.fps.video) {
+          while (this.ms > curFrame * 1000 / this.fps.video) {
             progress.value = curFrame * 1000 / this.fps.video;
             await new Promise((resolve, reject)=>{setTimeout(resolve, 0)}); // to make time for other tasks to process
             let monitor = new Uint32Array(this.size.width * this.size.height);
-            for (let timing of timings) {
+            for (let index = 0; index < timings.length; index++) {
+              let timing = timings[index];
               timing.filter((i)=>(curFrame-1)*1000<i[0]&&i[0]<=curFrame*1000).forEach((i)=>{
                 console.log("start:", curFrame, i);
-                handlingSources.set(i[2].id, i[2]);
+                handlingSources[index].set(i[2].id, i[2]);
               });
               timing.filter((i)=>(curFrame-1)*1000<i[1]&&i[1]<=curFrame*1000).forEach((i)=>{
                 console.log("end  :", curFrame, i);
-                handlingSources.delete(i[2].id);
+                handlingSources[index].delete(i[2].id);
               });
             }
-            for (let src of handlingSources.values()) {
+            for (let [layerIndex, src] of handlingSources.flatMap((m, layer)=>[...m.values()].map((src)=>[layer, src]))) {
               src.options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame * 1000 - src.options[0].frames[0])/(src.options[0].frames[1]-src.options[0].frames[0]);option[key]=option.__option[key];}}))
               let data = await src.getFrame(curFrame - Math.round(src.options[0].frames[0] / 1000));
               //console.log(data);
@@ -4819,7 +4821,7 @@
                     console.log([Y,U,V], 1);
                     //console.time("i420");
                     temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
-                      let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/(Y.stride*2))*U.stride+Math.floor((index%Y.stride)/2)] - 128) / 255, (temp[V.offset+Math.floor(index/(Y.stride*2))*V.stride+Math.floor((index%Y.stride)/2)] - 128) / 255];
+                      let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/Y.stride)*U.stride+Math.floor(index%Y.stride)] - 128) / 255, (temp[V.offset+Math.floor(index/Y.stride)*V.stride+Math.floor(index%Y.stride)] - 128) / 255];
                       return (0xff000000 | (Math.min(Math.max(0, (y + cb * 1.772) * 255) >>> 0, 255) << 16)
                         | (Math.min(Math.max(0, (y + cb * (-0.34414) + cr * (-0.71414)) * 255) >>> 0, 255) << 8)
                         | (Math.min(Math.max(0, (y + cr * 1.402) * 255) >>> 0, 255))) >>> 0;
@@ -4853,53 +4855,44 @@
                         let deltaX = x / scaleWidth - srcX;
                         let deltaY = y / scaleHeight - srcY;
                         if (deltaX == 0 && deltaY == 0) {
-                          yield temp[Math.round((y*oldW / scaleHeight)+(x / scaleWidth))];
+                          yield temp[srcX + srcY * oldW];
                           continue;
                         } else {
                           var red = 0;
                           var green = 0;
                           var blue = 0;
-                          var alpha = 0;
-                          let v
-                          if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < w && srcY-deltaY < h) {
+                          var alpha = 255;
+                          if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < oldW && srcY-deltaY < oldH) {
                             let percentage = (1 - deltaX) * (1 - deltaY);
                             let value = temp[srcX + srcY * oldW];
                             red += (value & 0xff) * percentage;
                             green += ((value & 0xff00) >>> 8) * percentage;
                             blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha += ((value & 0xff000000) >>> 24) * percentage;
-                          } else {
-                            alpha += 63.25;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
                           }
-                          if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < w && srcY-deltaY < h) {
+                          if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < oldW && srcY-deltaY < oldH) {
                             let percentage = deltaX * (1 - deltaY);
                             let value = temp[srcX+1 + srcY * oldW];
                             red += (value & 0xff) * percentage;
                             green += ((value & 0xff00) >>> 8) * percentage;
                             blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha += ((value & 0xff000000) >>> 24) * percentage;
-                          } else {
-                            alpha += 63.25;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
                           }
-                          if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < w && srcY-deltaY+1 < h) {
+                          if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < oldW && srcY-deltaY+1 < oldH) {
                             let percentage = (1 - deltaX) * deltaY;
                             let value = temp[srcX + (srcY+1) * oldW];
                             red += (value & 0xff) * percentage;
                             green += ((value & 0xff00) >>> 8) * percentage;
                             blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha += ((value & 0xff000000) >>> 24) * percentage;
-                          } else {
-                            alpha += 63.25;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
                           }
-                          if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < w && srcY-deltaY+1 < h) {
+                          if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < oldW && srcY-deltaY+1 < oldH) {
                             let percentage = deltaX * deltaY;
                             let value = temp[srcX+1 + (srcY+1) * oldW];
                             red += (value & 0xff) * percentage;
                             green += ((value & 0xff00) >>> 8) * percentage;
                             blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha += ((value & 0xff000000) >>> 24) * percentage;
-                          } else {
-                            alpha += 63.25;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
                           }
                           yield ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
                         | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
@@ -4908,7 +4901,7 @@
                         }
                       }
                     }
-                  })(displayWidth,displayHeight, data.displayWidth, data.displayHeight)]);
+                  })(displayWidth, displayHeight, data.displayWidth, data.displayHeight)]);
                 }
                 data.close();
                 //console.timeEnd("scale");
@@ -5091,13 +5084,13 @@
           var outputBoxes = [];
           let creationTime = convertIntToArray(Math.floor((new Date() - new Date("1904-01-01 00:00:00")) / 1000), 4);
           let modificationTime = [...creationTime];
-          let duration = convertIntToArray(Math.ceil(this.ms*this.fps.video), 4);
+          let movieDuration = convertIntToArray(Math.ceil(this.ms*this.fps.video), 4);
           if (true) {
             outputBoxes.push(new MP4Box("ftyp"));
             outputBoxes.push(new MP4Box("moov"));
             outputBoxes.push(new MP4Box("mdat"));
 
-            outputBoxes[0].child = new Uint8Array([..."isom\0\0\0\0mp41avc1"].map((ch)=>ch.charCodeAt(0)));
+            outputBoxes[0].child = new Uint8Array([..."mp42\0\0\0\0isommp42"].map((ch)=>ch.charCodeAt(0)));
 
             /*  moov
                 mvhd
@@ -5136,19 +5129,19 @@
             outputBoxes[1].child[0].child.set(convertIntToArray(Math.ceil(this.ms*this.fps.video), 4), 16);
             outputBoxes[1].child[0].child.set([0, 1, 0, 0], 20);
             outputBoxes[1].child[0].child.set([1, 0], 24);
+            // 10 bytes reserved
             outputBoxes[1].child[0].child.set([
               [0, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
               [0, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0],
-              [0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0]
-            ].flat(), 26); //matrix, 36 bytes, 16.16 fixed float
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 62);
-            outputBoxes[1].child[0].child.copyWithin(66, 16, 20);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 70);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 74);
-            outputBoxes[1].child[0].child.copyWithin(78, 16, 20);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 82);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 86); //next track id
-            // 謎の 10 bytes が余った...
+              [0, 0, 0, 0], [0, 0, 0, 0], [64, 0, 0, 0]
+            ].flat(), 36); //matrix, 36 bytes, 16.16 fixed float
+            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 72);
+            outputBoxes[1].child[0].child.copyWithin(76, 16, 20);
+            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 80);
+            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 84);
+            outputBoxes[1].child[0].child.copyWithin(88, 16, 20);
+            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 92);
+            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 96); //next track id
 
             let tracks = [];
             if (this.encoderOptions.codecs.video) {
@@ -5164,6 +5157,7 @@
               trackId += 1;
               let tr = new MP4Box("trak");
               let trackTimeScale = convertIntToArray((track.type=="video")?(this.fps.video*1000):this.sampleRate, 4);
+              let duration = convertIntToArray(Math.ceil(this.ms*((track.type=="video")?this.fps.video:(this.sampleRate/1000))), 4);
               outputBoxes[1].child.push(tr);
               tr.child = [
                 new MP4Box("tkhd"),
@@ -5176,7 +5170,7 @@
               tr.child[0].child.set(modificationTime, 8);
               tr.child[0].child.set(convertIntToArray(trackId, 4), 12);
               // 4 bytes reserved
-              tr.child[0].child.set(duration, 20);
+              tr.child[0].child.set(movieDuration, 20);
               // 8 bytes reserved
               tr.child[0].child.set(layerId, 32);
               tr.child[0].child.set([0, 0], 34);
@@ -5185,10 +5179,10 @@
               tr.child[0].child.set([
                 [0, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
                 [0, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0],
-                [0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0]
+                [0, 0, 0, 0], [0, 0, 0, 0], [64, 0, 0, 0]
               ].flat(), 40)// 36 bytes Matrix structure
-              tr.child[0].child.set(convertIntToArray(this.size.width, 4), 76);
-              tr.child[0].child.set(convertIntToArray(this.size.height, 4), 80);
+              tr.child[0].child.set(convertIntToArray(this.size.width, 2), 76);
+              tr.child[0].child.set(convertIntToArray(this.size.height, 2), 80);
 
               tr.child[1].child = [
                 new MP4Box("mdhd"),
