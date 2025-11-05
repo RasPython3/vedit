@@ -1897,10 +1897,10 @@
             throw "file is not a file";
           }
           for (let i of this.#classes) {
-            let check = i.check;
+            let check = i.callback;
             let result;
             try {
-              let result = check(file);
+              result = check(file);
               if (Promise.prototype.isPrototypeOf(result)) {
                 result = await result;
               }
