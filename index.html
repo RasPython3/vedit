@@ -2107,21 +2107,8 @@
           this.__el = el;
           this.__detail = detail;
           this.__preview = null;
-          this.width = 0;
-          this.height = 0;
-          this.aspect = {begin:1, end:1};
-          this.keepAspect = true;
           this.options = [
             new SourceOption({
-              x: new OptionValue(0),
-              y: new OptionValue(0),
-              posOrigin: "top-left",
-              posOriginRoot: "top-left",
-              scale: new OptionValue(1),
-              alpha: new OptionValue(0),
-              rotate: new OptionValue(0),
-              width: new OptionValue(this.width),
-              height: new OptionValue(this.height),
               frames: [0, 1], //表示フレームのどの範囲か
               span: [0, 1], //もとのソースのフレームのどの範囲か
               timeScale: 1,
@@ -2132,39 +2119,10 @@
           this.setupDetail();
           for (let option of this.options) {
             option.addEventListener("change", (e)=>{
-              if (e.key == "x") {
-                this.__preview.style.left = "calc(var(--unit-px) * " + e.value.curValue + "px" + (e.target.posOriginRoot=="center"?" + 50%":"") + ")";
-              } else if (e.key == "y") {
-                this.__preview.style.top = "calc(var(--unit-px) * " + e.value.curValue + "px" + (e.target.posOriginRoot=="center"?" + 50%":"") + ")";
-              } else if (e.key == "width") {
-                this.__preview.style.width = (e.value.curValue || 0) + "px";
-                if (!this.keepAspect) {
-                  this.aspect.begin = e.value.curValue / e.target.height.begin;
-                  this.aspect.end = e.value.end / e.target.height.end;
-                }
-              } else if (e.key == "height") {
-                this.__preview.style.height = (e.value.curValue || 0) + "px";
-                if (!this.keepAspect) {
-                  this.aspect.begin = e.target.width.begin / e.value.begin;
-                  this.aspect.end = e.target.width.end / e.value.end;
-                }
-              } else if (e.key == "rotate") {
-                this.__preview.style.rotate = e.value.curValue + "deg";
-              } else if (e.key == "alpha") {
-                this.__preview.style.opacity = (1 - e.value.curValue) * 100 + "%";
-              } else if (e.key == "span") {
+              if (e.key == "span") {
                 e.target.frames = [e.target.frames[0], e.target.frames[0] + Math.round((e.target.span[1] - e.target.span[0]) * e.target.timeScale)];
               } else if (e.key == "frames") {
                 e.target.timeScale = (e.target.span[1] - e.target.span[0]) / (e.target.frames[1] - e.target.frames[0]);
-              } else if (e.key == "posOrigin") {
-                if (e.value == "top-left") {
-                  this.__preview.style.translate = "";
-                } else if (e.value == "center") {
-                  this.__preview.style.translate = "-50% -50%";
-                }
-              } else if (e.key == "posOriginRoot") {
-                e.target.x = e.target.x;
-                e.target.y = e.target.y;
               }
             });
           }
@@ -2185,15 +2143,6 @@
           return false;
         }
         setupDetail() {
-          let px = document.createElement("span");
-          px.setAttribute("class", "px");
-          px.innerText = "px";
-          let percent = document.createElement("span");
-          percent.setAttribute("class", "percent");
-          percent.innerText = "%";
-          let degree = document.createElement("span");
-          degree.setAttribute("class", "degree");
-          degree.innerText = "度";
           let ms = document.createElement("span");
           ms.setAttribute("class", "ms");
           ms.innerText = "ms";
@@ -2222,6 +2171,136 @@
           div.append(label, frames[0], ms.cloneNode(1), frames[1], ms.cloneNode(1));
           this.__detail.appendChild(div);
 
+          span[0].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].span = [value, this.options[0].span[1] - this.options[0].span[0] + value];});
+          span[1].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].span = [Math.min(value, this.options[0].span[0]), value];});
+          frames[0].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].frames = [value, this.options[0].frames[1] - this.options[0].frames[0] + value];let layer=main.layers.findIndex((layer)=>layer.indexOf(this)>=0);if(layer>=0){let index=main.layers[layer].indexOf(this);main.pushSrcAt(layer, index, this);main.removeSrcAt(layer, index);}});
+          frames[1].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].frames = [Math.min(value, this.options[0].frames[0]), value];let layer=main.layers.findIndex((layer)=>layer.indexOf(this)>=0);if(layer>=0){let index=main.layers[layer].indexOf(this);main.pushSrcAt(layer, index, this);main.removeSrcAt(layer, index);}});
+
+          this.options[0].addEventListener("change", (e)=>{
+            if (e.key == "span") {
+              span[0].value = Math.round(e.value[0] / main.fps.video);
+              span[1].value = Math.round(e.value[1] / main.fps.video);
+            } else if (e.key == "frames") {
+              frames[0].value = Math.round(e.value[0] / main.fps.video);
+              frames[1].value = Math.round(e.value[1] / main.fps.video);
+            }
+          });
+          this.options[0].redraw();
+        }
+        async decodeReady() {
+        }
+        async getFrame(frame) {
+        }
+        async decodeCleanup() {
+        }
+        delete() {
+          try {
+            this.__el.srcObj = undefined;
+          } catch {}
+          try {
+            this.__el.remove();
+          } catch {}
+          try {
+            this.__detail.remove();
+          } catch {}
+          try {
+            this.__preview.remove();
+          } catch {}
+        }
+        static async getSourceFromFileHandle(fileHandle) {
+          if (!FileSystemFileHandle.prototype.isPrototypeOf(fileHandle)) {
+            throw "given fileHandle is not a FileSystemFileHandle instance";
+            return;
+          }
+          console.log(fileHandle.name);
+          let file = await fileHandle.getFile();
+          let path = (await main.dir.resolve(fileHandle)).join("/");
+          const format = file.name.match(/(?:(?<=\.)[a-zA-Z0-9]*)?$/)[0].toLowerCase();
+          return new this(file, path, format);
+        }
+        static getSourceFromFileHandles(fileHandleList) {
+          let promises = [];
+          for (let fileHandle of fileHandleList) {
+            promises.push(this.getSourceFromFileHandle(fileHandle));
+          }
+          return Promise.allSettled(promises);
+        }
+        static getSourceFromArrayBuffer(arrayBuffer) {
+          console.log(arrayBuffer);
+          return arrayBuffer;
+        }
+      }
+
+      class VisibleSourceBase extends SourceBase {
+        constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
+          super(file, path, format, type, options);
+          this.width = 0;
+          this.height = 0;
+          this.aspect = {begin:1, end:1};
+          this.keepAspect = true;
+          this.options.forEach((option)=>{
+            let addition = {
+              x: new OptionValue(0),
+              y: new OptionValue(0),
+              posOrigin: "top-left",
+              posOriginRoot: "top-left",
+              scale: new OptionValue(1),
+              alpha: new OptionValue(0),
+              rotate: new OptionValue(0),
+              width: new OptionValue(this.width),
+              height: new OptionValue(this.height),
+            };
+            for (let key of Object.keys(addition)) {
+              option.addKey(key, addition[key]);
+            }
+            option.addEventListener("change", (e)=>{
+              if (e.key == "x") {
+                this.__preview.style.left = "calc(var(--unit-px) * " + e.value.curValue + "px" + (e.target.posOriginRoot=="center"?" + 50%":"") + ")";
+              } else if (e.key == "y") {
+                this.__preview.style.top = "calc(var(--unit-px) * " + e.value.curValue + "px" + (e.target.posOriginRoot=="center"?" + 50%":"") + ")";
+              } else if (e.key == "width") {
+                this.__preview.style.width = (e.value.curValue || 0) + "px";
+                if (!this.keepAspect) {
+                  this.aspect.begin = e.value.curValue / e.target.height.begin;
+                  this.aspect.end = e.value.end / e.target.height.end;
+                }
+              } else if (e.key == "height") {
+                this.__preview.style.height = (e.value.curValue || 0) + "px";
+                if (!this.keepAspect) {
+                  this.aspect.begin = e.target.width.begin / e.value.begin;
+                  this.aspect.end = e.target.width.end / e.value.end;
+                }
+              } else if (e.key == "rotate") {
+                this.__preview.style.rotate = e.value.curValue + "deg";
+              } else if (e.key == "alpha") {
+                this.__preview.style.opacity = (1 - e.value.curValue) * 100 + "%";
+              } else if (e.key == "posOrigin") {
+                if (e.value == "top-left") {
+                  this.__preview.style.translate = "";
+                } else if (e.value == "center") {
+                  this.__preview.style.translate = "-50% -50%";
+                }
+              } else if (e.key == "posOriginRoot") {
+                e.target.x = e.target.x;
+                e.target.y = e.target.y;
+              }
+            });
+            option.redraw();
+          });
+        }
+        setupDetail() {
+          super.setupDetail();
+          
+          let px = document.createElement("span");
+          px.setAttribute("class", "px");
+          px.innerText = "px";
+          let percent = document.createElement("span");
+          percent.setAttribute("class", "percent");
+          percent.innerText = "%";
+          let degree = document.createElement("span");
+          degree.setAttribute("class", "degree");
+          degree.innerText = "度";
+
           let poses = document.createElement("div");
           poses.setAttribute("class", "first");
 
@@ -2229,8 +2308,8 @@
           xy.setAttribute("class", "xy");
           poses.appendChild(xy);
 
-          div = document.createElement("div");
-          label = document.createElement("label");
+          let div = document.createElement("div");
+          let label = document.createElement("label");
           label.innerText = "x座標";
           label.setAttribute("for", "posx");
           let posX = document.createElement("transitional-input");
@@ -2348,11 +2427,6 @@
           div.append(label, alpha, percent.cloneNode(1));
           this.__detail.appendChild(div);
 
-          span[0].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].span = [value, this.options[0].span[1] - this.options[0].span[0] + value];});
-          span[1].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].span = [Math.min(value, this.options[0].span[0]), value];});
-          frames[0].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].frames = [value, this.options[0].frames[1] - this.options[0].frames[0] + value];let layer=main.layers.findIndex((layer)=>layer.indexOf(this)>=0);if(layer>=0){let index=main.layers[layer].indexOf(this);main.pushSrcAt(layer, index, this);main.removeSrcAt(layer, index);}});
-          frames[1].addEventListener("change", (e)=>{let value = Math.max(0, Math.round(e.target.value * main.fps.video)); this.options[0].frames = [Math.min(value, this.options[0].frames[0]), value];let layer=main.layers.findIndex((layer)=>layer.indexOf(this)>=0);if(layer>=0){let index=main.layers[layer].indexOf(this);main.pushSrcAt(layer, index, this);main.removeSrcAt(layer, index);}});
-
           posX.begin.addEventListener("change", (e)=>{this.options[0].x.begin = Math.round(parseFloat(e.target.value || 0) * 100) / 100;});
           posX.end.addEventListener("change", (e)=>{this.options[0].x.end = Math.round(parseFloat(e.target.value || 0) * 100) / 100;});
           posY.begin.addEventListener("change", (e)=>{this.options[0].y.begin = Math.round(parseFloat(e.target.value || 0) * 100) / 100;});
@@ -2393,57 +2467,9 @@
             } else if (e.key == "alpha") {
               alpha.begin.value = Math.round(e.value.begin * 10000) / 100;
               alpha.end.value = Math.round(e.value.end * 10000) / 100;
-            } else if (e.key == "span") {
-              span[0].value = Math.round(e.value[0] / main.fps.video);
-              span[1].value = Math.round(e.value[1] / main.fps.video);
-            } else if (e.key == "frames") {
-              frames[0].value = Math.round(e.value[0] / main.fps.video);
-              frames[1].value = Math.round(e.value[1] / main.fps.video);
             }
           });
           this.options[0].redraw();
-        }
-        async decodeReady() {
-        }
-        async getFrame(frame) {
-        }
-        async decodeCleanup() {
-        }
-        delete() {
-          try {
-            this.__el.srcObj = undefined;
-          } catch {}
-          try {
-            this.__el.remove();
-          } catch {}
-          try {
-            this.__detail.remove();
-          } catch {}
-          try {
-            this.__preview.remove();
-          } catch {}
-        }
-        static async getSourceFromFileHandle(fileHandle) {
-          if (!FileSystemFileHandle.prototype.isPrototypeOf(fileHandle)) {
-            throw "given fileHandle is not a FileSystemFileHandle instance";
-            return;
-          }
-          console.log(fileHandle.name);
-          let file = await fileHandle.getFile();
-          let path = (await main.dir.resolve(fileHandle)).join("/");
-          const format = file.name.match(/(?:(?<=\.)[a-zA-Z0-9]*)?$/)[0].toLowerCase();
-          return new this(file, path, format);
-        }
-        static getSourceFromFileHandles(fileHandleList) {
-          let promises = [];
-          for (let fileHandle of fileHandleList) {
-            promises.push(this.getSourceFromFileHandle(fileHandle));
-          }
-          return Promise.allSettled(promises);
-        }
-        static getSourceFromArrayBuffer(arrayBuffer) {
-          console.log(arrayBuffer);
-          return arrayBuffer;
         }
       }
 
@@ -2597,7 +2623,7 @@
         }
       }
 
-      class VideoSource extends SourceBase {
+      class VideoSource extends VisibleSourceBase {
         static SUPPORTED = ["mp4",];
         static check(file) {
           return file.type.startsWith("video/");
@@ -3198,7 +3224,7 @@
         }
       }
 
-      class ImageSource extends SourceBase {
+      class ImageSource extends VisibleSourceBase {
         static check(file) {
           return file.type.startsWith("image/");
         }
@@ -3289,7 +3315,7 @@
         }
       }
 
-      class TextSource extends SourceBase {
+      class TextSource extends VisibleSourceBase {
         static check(file) {
           return false;
         }
