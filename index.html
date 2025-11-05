@@ -3189,12 +3189,12 @@
 
       class AudioSource extends SourceBase {
         static check(file) {
-          return file.name.startsWith("audio/");
+          return file.type.startsWith("audio/");
         }
         constructor(file, path, audioBuffer, format="wav") {
           super(file, path, format, SOURCE_TYPES.AUDIO);
           this.audioBuffer = audioBuffer;
-          this.options[0].span = this.options[0].frames = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
+          this.options[0].span = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
           this.__preview = document.createElement("audio");
           if (!main.demo) {
             this.__preview.src = URL.createObjectURL(file);
