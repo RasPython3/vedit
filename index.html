@@ -1234,6 +1234,9 @@
               <button name="create-text" type="button">Create text</button>
             </div>
             <div class="child">
+              <button name="create-effect" type="button">Create effect</button>
+            </div>
+            <div class="child">
               <button name="search" type="button" disabled>Search</button>
             </div>
             <div class="child">
@@ -3569,9 +3572,94 @@
         }
       }
 
-      class EffectBase extends Object {
-        constructor() {
-          super();
+      class EffectBase extends SourceBase {
+        static getClassFromName(name="none") {
+          switch (name) {
+            case "transparent":
+              return TransparentEffect;
+            case "none":
+            default:
+              return EffectBase;
+          }
+        }
+        constructor(name="none", displayName="<none>", options={}) {
+          super({name:`エフェクト[${displayName || name}]`}, undefined, "", SOURCE_TYPES.EFFECT);
+          this._effectName = name;
+          this.options.forEach((option)=>{
+            let addition = {
+              effectName: name,
+              effectType: "separately",
+              effectRange: 1
+            };
+            for (let key of Object.keys(addition)) {
+              option.addKey(key, addition[key]);
+              option.addEventListener("change-effectName", (e)=>{
+                if (e.value != this._effectName) {
+                  let newEffectCls = EffectBase.getClassFromName(e.value);
+                  let newEffect = new newEffectCls();
+                  newEffect.options[0].frames = this.options[0].frames;
+                  newEffect.options[0].effectType = this.options[0].effectType;
+                  newEffect.options[0].effectRange = this.options[0].effectRange;
+                  main.replaceSrcById(this.id, newEffect);
+                }
+              })
+            }
+          });
+          this.options.forEach((option)=>{option.redraw()});
+        }
+        setupDetail() {
+          super.setupDetail();
+          let div = document.createElement("div");
+          let effectName = document.createElement("select");
+          let label = document.createElement("label");
+          label.innerText = "エフェクト";
+          effectName.setAttribute("name", "effect-name");
+          effectName.append(...[["none", "<none>"], ["transparent","色の透過"]].map((text)=>{
+            let el = document.createElement("option");
+            el.setAttribute("value", text[0]);
+            el.innerText = text[1];
+            if (text[0] == this._effectName) {
+              el.setAttribute("selected", "");
+            }
+            return el;
+          }));
+          div.append(label, effectName);
+          this.__detail.appendChild(div);
+
+          div = document.createElement("div");
+          let effectType = document.createElement("select");
+          label = document.createElement("label");
+          label.innerText = "効果の対象";
+          effectType.setAttribute("name", "effect-type");
+          effectType.append(...[["separately", "個別"], ["whole","全体"]].map((text)=>{
+            let el = document.createElement("option");
+            el.setAttribute("value", text[0]);
+            el.innerText = text[1];
+            if (text[0] == "separately") {
+              el.setAttribute("selected", "");
+            }
+            return el;
+          }));
+          div.append(label, effectType);
+          this.__detail.appendChild(div);
+
+          div = document.createElement("div");
+          label = document.createElement("label");
+          label.innerText = "効果範囲";
+          label.setAttribute("for", "effect-range");
+          let effectRange = document.createElement("input");
+          effectRange.setAttribute("name", "effect-range");
+          effectRange.setAttribute("type", "number");
+          div.append(label, effectRange);
+          this.__detail.appendChild(div);
+
+          effectName.addEventListener("change", (e)=>{
+            this.options[0].effectName = e.target.value;
+          });
+          effectType.addEventListener("change", (e)=>{this.options[0].effectType = e.target.value;});
+          effectRange.addEventListener("change", (e)=>{this.options[0].effectRange = e.target.value;});
+
+          this.options[0].redraw();
         }
         async playPreview() {
         }
@@ -3581,7 +3669,123 @@
         }
         preparePreview(el) {
         }
-        async handleFrame(data) {
+        async effect(target) {
+        }
+      }
+
+      class TransparentEffect extends EffectBase {
+        constructor() {
+          super("transparent", "色の透過");
+          this.options.forEach((option)=>{
+            let addition = {
+              hue: 0,
+              sat: 0,
+              bright: 0
+            };
+            for (let key of Object.keys(addition)) {
+              option.addKey(key, addition[key]);
+            }
+          });
+          this.options.forEach((option)=>{option.redraw()});
+        }
+        setupDetail() {
+          super.setupDetail();
+          let div = document.createElement("div");
+          let transparentColor = document.createElement("input");
+          let label = document.createElement("label");
+          label.innerText = "透過する色";
+          transparentColor.setAttribute("name", "effect-color");
+          transparentColor.setAttribute("type", "color");
+          div.append(label, transparentColor);
+          this.__detail.appendChild(div);
+
+          /*div = document.createElement("div");
+          let effectType = document.createElement("select");
+          label = document.createElement("label");
+          label.innerText = "効果の対象";
+          effectType.setAttribute("name", "effect-type");
+          effectType.append(...[["separately", "個別"], ["whole","全体"]].map((text)=>{
+            let el = document.createElement("option");
+            el.setAttribute("value", text[0]);
+            el.innerText = text[1];
+            if (text[0] == "separately") {
+              el.setAttribute("selected", "");
+            }
+            return el;
+          }));
+          div.append(label, effectType);
+          this.__detail.appendChild(div);*/
+
+          transparentColor.addEventListener("change", (e)=>{
+            let [r, g, b] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));
+            if (r == g && g == b) {
+              this.options[0].hue = 0;
+            } else {
+              switch (Math.max(r, g, b)) {
+                case r:
+                  this.options[0].hue = 60 * ((g - b) / (r - Math.min(g, b)));
+                  break;
+                case g:
+                  this.options[0].hue = 60 * ((b - r) / (g - Math.min(b, r))) + 120;
+                  break;
+                case b:
+                  this.options[0].hue = 60 * ((r - g) / (b - Math.min(r, g))) + 180;
+                  break;
+              }
+            }
+            if (r == 0 && g == 0 && b == 0) {
+              this.options[0].sat = 0;
+            } else {
+              this.options[0].sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b);
+            }
+            this.options[0].bright = Math.max(r, g, b);
+          });
+
+          this.options[0].redraw();
+        }
+        async effect(target) {
+          let input;
+          if (VideoFrame.prototype.isPrototypeOf(target)) {
+            // must be RGBA
+            input = new Uint32Array(target.allocationSize() / 4);
+            await target.copyTo(input);
+          } else if (Uint32Array.prototype.isPrototypeOf(target)) {
+            input = target;
+          }
+          for (let i=0; i < input.length; i++) {
+            let hue, sat;
+            let r = input[i] & 0xff;
+            let g = (input[i] & 0xff00) >>> 8;
+            let b = (input[i] & 0xff0000) >>> 16;
+            if (r == g && g == b) {
+              hue = 0;
+            } else {
+              switch (Math.max(r, g, b)) {
+                case r:
+                  hue = 60 * ((g - b) / (r - Math.min(g, b)));
+                  break;
+                case g:
+                  hue = 60 * ((b - r) / (g - Math.min(b, r))) + 120;
+                  break;
+                case b:
+                  hue = 60 * ((r - g) / (b - Math.min(r, g))) + 180;
+                  break;
+              }
+            }
+            if (r == 0 && g == 0 && b == 0) {
+              sat = 0;
+            } else {
+              sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(r, g, b);
+            }
+            if (Math.abs(hue - this.options[0].hue) <= 12 && Math.abs(sat - this.options[0].sat) < 0.33) {
+              input[i] &= 0xffffff;
+            }
+          }
+          if (target != input) {
+            input = new VideoFrame(input, {...target, transfer: [input.buffer]});
+            target.close();
+          }
+          return input;
         }
       }
 
@@ -3726,6 +3930,7 @@
           document.getElementsByName("savepro")[0].addEventListener("click", async (e)=>{await this.saveProject();});
           document.getElementsByName("openpro")[0].addEventListener("click", async (e)=>{await this.loadProject();});
           document.getElementsByName("create-text")[0].addEventListener("click", async (e)=>{this.createText("テキスト");});
+          document.getElementsByName("create-effect")[0].addEventListener("click", async (e)=>{this.createEffect();});
           document.getElementsByName("play-preview")[0].addEventListener("click", async (e)=>{await this.playPreview();});
           document.getElementsByName("stop-preview")[0].addEventListener("click", async (e)=>{await this.stopPreview();});
           new ResizeObserver(()=>{document.getElementById("dynamic").sheet.rules[1].style.setProperty("--unit-px", document.querySelector(".preview").clientWidth / this.size.width);}).observe(document.querySelector(".preview"));
@@ -3851,6 +4056,13 @@
           document.querySelector("li-layer[index=\"0\"]").appendChild(src.sourceElement);
         }
 
+        createEffect() {
+          let src = new EffectBase();
+          src.options[0].span = [0, 1000];
+          this.pushSrcAt(0, -1, src);
+          document.querySelector("li-layer[index=\"0\"]").appendChild(src.sourceElement);
+        }
+
         pushSrcAt(layer, index, src) {
           layer = Math.floor(layer);
           index = Math.min(Math.floor(index), this.layers[layer].length);
@@ -3891,6 +4103,23 @@
               break;
             }
           }
+        }
+
+        replaceSrcById(id, replacement) {
+          for (let layer = 0; layer < this.layers.length; layer++) {
+            for (let index = 0; index < this.layers[layer].length; index++) {
+              if (this.layers[layer][index].id == id) {
+                let oldSrc = this.layers[layer][index];
+                this.removeSrcAt(layer, index);
+                if (replacement) {
+                  replacement.options[0].frames = [oldSrc.options[0].frames[0], oldSrc.options[0].frames[0] + replacement.options[0].frames[1] - replacement.options[0].frames[0]];
+                  this.pushSrcAt(layer, index, replacement);
+                }
+                return true;
+              }
+            }
+          }
+          return false;
         }
 
         async getMaterial(fileHandle) {
@@ -4329,6 +4558,9 @@
                   srcData.path = src.path;
                 }
                 srcData.type = src.type;
+                if (src.type == SOURCE_TYPES.EFFECT) {
+                  srcData.effectName = src.options[0].effectName;
+                }
                 srcData.options = src.options.map((option)=>option.__option);
                 return srcData;
               });
@@ -4494,7 +4726,7 @@
               for (let index = 0; index < layer.length; index++) {
                 let src;
                 let [cls, fileHandle, fileSize] = handles[layerIndex][index];
-                if (layer[index].type != SOURCE_TYPES.TEXT) {
+                if (layer[index].type != SOURCE_TYPES.TEXT && layer[index].type != SOURCE_TYPES.EFFECT) {
                   if (!this.demo) {
                     src = await cls.getSourceFromFileHandle(fileHandle);
                   } else {
@@ -4537,6 +4769,8 @@
                       throw "デモ版では使えないはずの素材が読み込まれようとしたため失敗しました。";
                     }
                   }
+                } else if (layer[index].type == SOURCE_TYPES.EFFECT) {
+                  src = new (cls.getClassFromName(layer[index].effectName))();
                 } else {
                   src = new cls("");
                 }
@@ -4862,7 +5096,15 @@
                   default:
                     data.close();
                     continue;
-                  
+                }
+                for (let index = layerIndex+1; index < handlingSources.length; index++) {
+                  for (let mayEffect of handlingSources[index].values()) {
+                    if (EffectBase.prototype.isPrototypeOf(mayEffect)) {
+                      if (Math.round(mayEffect.options[0].effectRange) >= index - layerIndex) {
+                        await mayEffect.effect(new Uint32Array(temp.buffer));
+                      }
+                    }
+                  }
                 }
                 //console.time("scale");
                 let displayWidth = Math.round(src.options[0].width.curValue);
@@ -5669,7 +5911,8 @@
         [[VideoSource, SOURCE_TYPES.VIDEO],
         [AudioSource, SOURCE_TYPES.AUDIO],
         [ImageSource, SOURCE_TYPES.IMAGE],
-        [TextSource, SOURCE_TYPES.TEXT]].forEach((i)=>{
+        [TextSource, SOURCE_TYPES.TEXT],
+        [EffectBase, SOURCE_TYPES.EFFECT]].forEach((i)=>{
           let callback = i[0].check;
           main.tree.register(i[0], callback, i[1]);
         });
