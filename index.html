@@ -3328,7 +3328,13 @@
                 complete: true
               };
             };
+            this.decoder.close = this.decoder.reset = ()=>{};
           }
+        }
+        async decodeCleanup() {
+          this.decoder.reset();
+          this.decoder.close();
+          this.decoder = undefined;
         }
         async getFrame(frame) {
           let result;
