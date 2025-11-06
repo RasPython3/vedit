@@ -3369,7 +3369,7 @@
               fontSize: new OptionValue(16),
               fontStyle: "normal",
               fontWeight: 400,
-              lineHeight: new OptionValue(24),
+              lineSpacing: 0,
               colorR: new OptionValue(0xff),
               colorG: new OptionValue(0xff),
               colorB: new OptionValue(0xff)
@@ -3406,7 +3406,7 @@
           dummy.style.fontSize = this.options[0].fontSize.begin + "px";
           dummy.style.fontStyle = this.options[0].fontStyle;
           dummy.style.fontWeight = this.options[0].fontWeight;
-          dummy.style.lineHeight = (this.options[0].lineHeight.begin || this.options[0].fontSize.begin*1.5) + "px";
+          dummy.style.lineHeight = (this.options[0].lineSpacing || 0) + 1;
           dummy.style.margin = 0;
           //dummy.style.width = dummy.style.height = "fit-content";
           document.body.appendChild(dummy);
@@ -3419,7 +3419,6 @@
           this.options[0].height.begin = this.height;
 
           dummy.style.fontSize = this.options[0].fontSize.end + "px";
-          dummy.style.lineHeight = (this.options[0].lineHeight.end || this.options[0].fontSize.end*1.5) + "px";
           document.body.appendChild(dummy);
           rect = dummy.getBoundingClientRect();
           dummy.remove();
@@ -3477,12 +3476,12 @@
 
           div = document.createElement("div");
           label = document.createElement("label");
-          label.innerText = "行の高さ";
-          label.setAttribute("for", "line-height");
-          let height = document.createElement("transitional-input");
-          height.setAttribute("name", "line-height");
-          height.setAttribute("type", "number");
-          div.append(label, height, px.cloneNode(1));
+          label.innerText = "行間";
+          label.setAttribute("for", "line-spacing");
+          let lineSpacing = document.createElement("input");
+          lineSpacing.setAttribute("name", "line-spacing");
+          lineSpacing.setAttribute("type", "number");
+          div.append(label, lineSpacing);
           this.__detail.appendChild(div);
 
           div = document.createElement("div");
@@ -3511,8 +3510,7 @@
           size.end.addEventListener("change", (e)=>{this.options[0].fontSize.end = e.target.value;});
           //fontStyle.addEventListener("change", (e)=>{this.options[0].fontStyle = e.target.value;});
           weight.addEventListener("change", (e)=>{this.options[0].fontWeight = e.target.value;});
-          height.begin.addEventListener("change", (e)=>{this.options[0].lineHeight.begin = e.target.value;});
-          height.end.addEventListener("change", (e)=>{this.options[0].lineHeight.end = e.target.value;});
+          lineSpacing.addEventListener("change", (e)=>{this.options[0].lineSpacing = parseFloat(e.target.value);});
           color.begin.addEventListener("change", (e)=>{[this.options[0].colorR.begin, this.options[0].colorG.begin, this.options[0].colorB.begin] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
           color.end.addEventListener("change", (e)=>{[this.options[0].colorR.end, this.options[0].colorG.end, this.options[0].colorB.end] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
 
@@ -3542,10 +3540,9 @@
             } else if (e.key == "fontWeight") {
               weight.value = this.__preview.style.fontWeight = e.value;
               this.calcAll();
-            } else if (e.key == "lineHeight") {
-              height.begin.value = e.value.begin;
-              height.end.value = e.value.end;
-              this.__preview.style.lineHeight = e.value.curValue + "px";
+            } else if (e.key == "lineSpacing") {
+              lineSpacing.value = parseFloat(e.value) || 0;
+              this.__preview.style.lineHeight = parseFloat(lineSpacing.value) + 1;
               this.calcAll();
             } else if (["colorR", "colorG", "colorB"].includes(e.key)) {
               color.begin.value = "#"+this.options[0].colorR.begin.toString(16).padStart(2, "0")+this.options[0].colorG.begin.toString(16).padStart(2, "0")+this.options[0].colorB.begin.toString(16).padStart(2, "0");
@@ -3558,8 +3555,7 @@
         async decodeReady() {
           this.__svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
           let text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-          text.textContent = this.options[0].text;
-          text.innerHTML = text.innerHTML.replaceAll("\n", "<tspan x=\"0\" dy=\"1em\"></tspan>");
+          text.innerHTML = "<tspan>" + this.options[0].text.split(/\n/g).join(`</tspan><tspan x=\"0\" dy=\"${(this.options[0].lineSpacing || 0) + 1}em\">`) + "</tspan>";
           text.setAttribute("dominant-baseline", "text-before-edge");
           this.__svg.appendChild(text);
           this.__svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
@@ -3568,12 +3564,12 @@
           if (this.options[0].width.curValue < 1 || this.options[0].height.curValue < 1) {
             return;
           }
-          this.__svg.setAttribute("viewBox", "0 0 "+this.options[0].width.curValue+" "+this.options[0].height.curValue);
-          this.__svg.setAttribute("width", this.options[0].width.curValue+"px");
-          this.__svg.setAttribute("height", this.options[0].height.curValue+"px");
+          this.__svg.setAttribute("viewBox", "0 0 "+Math.round(this.options[0].width.curValue)+" "+Math.round(this.options[0].height.curValue));
+          this.__svg.setAttribute("width", Math.round(this.options[0].width.curValue)+"px");
+          this.__svg.setAttribute("height", Math.round(this.options[0].height.curValue)+"px");
           this.__svg.children[0].setAttribute("fill", "#"+Math.round(this.options[0].colorR.curValue).toString(16).padStart(2, "0")+Math.round(this.options[0].colorG.curValue).toString(16).padStart(2, "0")+Math.round(this.options[0].colorB.curValue).toString(16).padStart(2, "0"));
           this.__svg.children[0].style.fontSize = this.options[0].fontSize.curValue + "px";
-          let videoFrame = await convertSVGToVideoFrame(this.__svg, {width: this.options[0].width.curValue, height: this.options[0].height.curValue});
+          let videoFrame = await convertSVGToVideoFrame(this.__svg, {width: Math.round(this.options[0].width.curValue), height: Math.round(this.options[0].height.curValue)});
           return videoFrame;
         }
       }
