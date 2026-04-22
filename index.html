@@ -774,7 +774,7 @@
         flex-wrap: nowrap;
         align-items: center;
       }
-      .detail transitional-input > input[type="checkbox"] {
+      .detail transitional-input > button {
         appearance: none;
         width: 1.5rem;
         height: 1.5rem;
@@ -786,20 +786,12 @@
         margin: 0;
         background-color: #666666;
       }
-      .detail transitional-input > input[type="checkbox"]:checked {
-        background-color: #dddddd;
-      }
-      .detail transitional-input > input[type="checkbox"] + input {  
-        display: none;
-      }
-      .detail transitional-input > input[type="checkbox"]:checked + input {
+      .detail transitional-input > input {
         display: inline-block;
-      }
-      .detail transitional-input:has(input[type="checkbox"]) > input:not([type="checkbox"]) {
-        width: calc(100% - 1.5rem);
-      }
-      .detail transitional-input:has(input[type="checkbox"]:checked) > input:not([type="checkbox"]) {
         width: calc(50% - 0.75rem);
+      }
+      .detail transitional-input > button.mode-0 + input {  
+        display: none;
       }
       pop-up#loading > .body {
         display: inline-flex;
@@ -966,21 +958,21 @@
       class HTMLTransitionalInputElement extends HTMLElement {
         constructor() {
           super();
+          this.__mode = 0; // 0: 変化なし, 1: 直線, 2: 曲線
           this.begin = document.createElement("input");
           this.end = document.createElement("input");
-          this.switch = document.createElement("input");
-          this.switch.setAttribute("type", "checkbox");
-          this.switch.addEventListener("change", (e)=>{
-            this.enabled = e.value;
+          this.switch = document.createElement("button");
+          this.switch.className = "mode-" + this.__mode;
+          this.switch.addEventListener("click", (e)=>{
+            this.mode = (this.mode + 1) % 3;
           });
-          this.__enabled = false;
-          Object.defineProperty(this, "enabled", {
+          Object.defineProperty(this, "mode", {
             get() {
-              return this.__enabled;
+              return this.__mode;
             },
             set(value) {
-              this.__enabled = value == true;
-              this.switch.value = this.__enabled;
+              this.__mode = value;
+              this.switch.className = "mode-" + this.__mode;
             }
           });
           setTimeout(()=>{
