@@ -5460,12 +5460,12 @@
               }
             }
             let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:(curFrame/this.fps.video)*1000});
+            this.generatedVideoFrames.push(result);
             try {
               this.videoEncoder.encode(result);
             } catch(e) {
               console.error(e);
             }
-            this.generatedVideoFrames.push(result);
             curFrame += 1;
           }
 
