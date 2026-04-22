@@ -2477,7 +2477,7 @@
         constructor(type, is_parent=undefined) {
           super();
           this.type = type;
-          if (['cmov', 'ctts', 'dinf', 'edts', 'esds', 'free', 'ftyp', 'iods', 'junk', 'mdia', 'minf', 'moov', 'mvhd', 'pict', 'pnot', 'rmda', 'rmra', 'skip', 'stbl', 'trak', 'uuid', 'wide'].includes(type)) {
+          if (['cmov', 'ctts', 'cslg', 'dinf', 'edts', 'esds', 'free', 'ftyp', 'iods', 'junk', 'mdia', 'minf', 'moov', 'mvhd', 'pict', 'pnot', 'rmda', 'rmra', 'skip', 'stbl', 'trak', 'uuid', 'wide'].includes(type)) {
             this.isParent = true;
           } else {
             if (!['ctab', 'co64', 'dref', 'fiel', 'mdat', 'rdrf', 'rmcd', 'rmcs', 'rmdr', 'rmqu', 'rmvc', 'wfex', 'cmvd', 'co64', 'dcom', 'elst', 'gmhd', 'hdlr', 'mdhd', 'smhd', 'stco', 'stsc', 'stsd', 'stss', 'stsz', 'stts', 'tkhd', 'tname', 'udta', 'vmhd'].includes(type)) {
@@ -2669,7 +2669,7 @@
             throw "given video format is not supported";
           } else if (this.format == "mp4") {
             let leaf_list = ['ctab', 'co64', 'fiel', 'mdat', 'rdrf', 'rmcd', 'rmcs', 'rmdr', 'rmqu', 'rmvc', 'wfex', 'cmvd', 'co64', 'dcom', 'elst', 'gmhd', 'hdlr', 'mdhd', 'smhd', 'stco', 'stsc', 'stsd', 'stss', 'stsz', 'stts', 'tkhd', 'tname', 'udta', 'vmhd'];
-            let parent_list = ['cmov', 'ctts', 'dinf', 'edts', 'esds', 'free', 'ftyp', 'iods', 'junk', 'mdia', 'minf', 'moov', 'mvhd', 'pict', 'pnot', 'rmda', 'rmra', 'skip', 'stbl', 'trak', 'uuid', 'wide'];
+            let parent_list = ['cmov', 'ctts', 'cslg', 'dinf', 'edts', 'esds', 'free', 'ftyp', 'iods', 'junk', 'mdia', 'minf', 'moov', 'mvhd', 'pict', 'pnot', 'rmda', 'rmra', 'skip', 'stbl', 'trak', 'uuid', 'wide'];
             const array = new Uint8Array(arrayBuffer);
             let i = 0;
             let indexes = [[0, array.length], [-1, 0],];
@@ -2743,7 +2743,7 @@
                 console.log(String.fromCharCode(...array.slice(i+(1+3+20), start+len)));
               }
               if (type == "mdhd") {
-                track.timeScale = array.slice(i+(1+3+4*2), i+(1+3+4*3)).reduce((total, i)=>total*256+i, 0)/1000;
+                track.timeScale = array.slice(i+(1+3+4*2), i+(1+3+4*3)).reduce((total, i)=>total*256+i, 0);
                 track.duration = array.slice(i+(1+3+4*3), i+(1+3+4*4)).reduce((total, i)=>total*256+i, 0);
               }
               if (type == "stsd") {
@@ -2818,6 +2818,21 @@
                   track.timeToSample.push({
                     count: array.slice(i+(1+3+4 + index), i+(1+3+4+index+4)).reduce((total, i)=>total*256+i, 0),
                     duration: array.slice(i+(1+3+4 + index+4), i+(1+3+4+index+8)).reduce((total, i)=>total*256+i, 0)
+                  });
+                  index += 8;
+                }
+              }
+              if (type == "ctts") { // Composition-Offset
+                track.compositionOffset = [];
+                let entrylen = array.slice(i+(1+3), i+(1+3+4)).reduce((total, i)=>total*256+i);
+                let index = 0;
+                for (let entry=0; entry < entrylen; entry++) {
+                  let count = array.slice(i+(1+3+4 + index), i+(1+3+4+index+4)).reduce((total, i)=>total*256+i, 0);
+                  let offset = array.slice(i+(1+3+4 + index+4), i+(1+3+4+index+8)).reduce((total, i)=>total*256+i, 0);
+                  offset = (offset & 0x8000) == 0 ? offset & 0x7fff : offset - 0x10000;
+                  track.compositionOffset.push({
+                    count: count,
+                    offset: offset
                   });
                   index += 8;
                 }
@@ -2906,7 +2921,7 @@
               this.options[0].width.begin = this.options[0].width.end = vtrack.width;
               this.options[0].height.begin = this.options[0].height.end = vtrack.height;
             }
-            this.options[0].span = [0, Math.ceil(main.fps.video * ((track)=>track.duration/track.timeScale)(vtrack))];
+            this.options[0].span = [0, Math.ceil(main.fps.video * 1000 * ((track)=>track.duration/track.timeScale)(vtrack))];
           }
           this.__preview.load();
         }
@@ -2917,7 +2932,7 @@
           this.decoders = {video: undefined, audio: undefined};
           this.frames = {video: []};
           this.audioDatas = [];
-          this.decodedFrame = {video: 0, audio: 0};
+          this.decodedFrame = {video: -1, audio: -1};
           for (let track of this.tracks) {
             if (track.type == "video") {
               try {
@@ -2946,12 +2961,16 @@
               for (let i=0; i < track.chunkOffset.length; i++) {
                 let samplePos = [0, 0];
                 let durations = [];
+                let k = 0;
+                let _len = 0;
                 for (let index = 0; index < i+1; index++) {
-                  let len = track.sampleToChunk.reduce((total, i)=>total*(i.first > index+1)+i.samplesPerChunk*(i.first <= index+1), 0);
-                  samplePos[0] += len;
-                  samplePos[1] = len;
+                  for (; k < track.sampleToChunk.length && track.sampleToChunk[k].first <= index + 1; k++) {
+                    _len = track.sampleToChunk[k].samplesPerChunk;
+                  }
+                  samplePos[0] += _len;
+                  samplePos[1] = _len;
                 }
-                samplePos[0] -= samplePos[1]
+                samplePos[0] -= samplePos[1];
                 let samplelen = 0;
                 for (let index = 0; index < track.timeToSample.length; index++) {
                   //console.log(track.timeToSample.at(index));
@@ -2966,16 +2985,39 @@
                 let len = sizes.reduce((total, i)=>total+i, 0);
                 //console.log(samplePos);
                 let offset = 0;
-                let sample = samplePos[0]+1;
-                for (let size of sizes) {
-                  track.chunks.push(new EncodedVideoChunk({
-                    type: ["delta","key"].at(track.syncSample.includes(sample) || track.chunks.length == 0),
-                    data: this.arrayBuffer.slice(track.chunkOffset[i]+offset, track.chunkOffset[i]+offset+size),
-                    timestamp: Math.floor(timestamp * 1000 / track.timeScale),
-                    duration: Math.floor(durations[0] * 1000 / track.timeScale)
-                  }));
-                  timestamp += durations.splice(0, 1)[0] / track.timeScale;
-                  sample += 1;
+
+                // Calculate first keyframe index
+                let firstKeyIndex = 0;
+                for (let _timestamp = timestamp, index = 0; _timestamp < this.options[0].span[0] / (main.fps.video * 1000); index++) {
+                  if (track.syncSample.includes(index + 1) || track.chunks.length == 0) {
+                    firstKeyIndex = index;
+                  }
+                  _timestamp += durations[index] * 1000 / track.timeScale;
+                }
+
+                for (let sampleIndex = samplePos[0]; sizes.length > 0; sampleIndex++) {
+                  let size = sizes.splice(0, 1)[0];
+                  let duration = durations.splice(0, 1)[0];
+                  let timestampOffset = 0;
+                  if (track.compositionOffset != undefined) {
+                    let k = 0;
+                    for (let offsetEntry of track.compositionOffset) {
+                      k += offsetEntry.count;
+                      if (k >= sampleIndex + 1) {
+                        timestampOffset = offsetEntry.offset;
+                        break;
+                      }
+                    }
+                  }
+                  if (sampleIndex >= firstKeyIndex) {
+                    track.chunks.push(new EncodedVideoChunk({
+                      type: ["delta","key"].at(track.syncSample.includes(sampleIndex + 1) || track.chunks.length == 0),
+                      data: this.arrayBuffer.slice(track.chunkOffset[i]+offset, track.chunkOffset[i]+offset+size),
+                      timestamp: Math.floor((timestamp + timestampOffset) * 1000 * 1000 / track.timeScale),
+                      duration: Math.floor(duration * 1000 * 1000 / track.timeScale)
+                    }));
+                  }
+                  timestamp += duration;
                   offset += size;
                 }
                 // Math.ceil(1000 * track.duration / track.timeScale)
@@ -2985,9 +3027,9 @@
                 this.frames.video.sort((frame1, frame2)=>frame1.timestamp-frame2.timestamp);
                 this.frames.video.forEach((frame, index, array)=>{
                   if (frame.duration == undefined && index < array.length - 1) {
-                    array[index] = new VideoFrame(frame, {...frame, duration: Math.round(track.timeScale * (array.at(index+1).timestamp - frame.timestamp))});
+                    array[index] = new VideoFrame(frame, {...frame, duration: Math.round(array.at(index+1).timestamp - frame.timestamp)});
                   }
-                })
+                });
               }, error:(e)=>{throw e;}});
               console.log(track.codec);
               let config = {
@@ -3030,10 +3072,14 @@
               for (let i=0; i < track.chunkOffset.length; i++) {
                 let samplePos = [0, 0];
                 let durations = [];
+                let k = 0;
+                let _len = 0;
                 for (let index = 0; index < i+1; index++) {
-                  let len = track.sampleToChunk.reduce((total, i)=>total*(i.first > index+1)+i.samplesPerChunk*(i.first <= index+1), 0);
-                  samplePos[0] += len;
-                  samplePos[1] = len;
+                  for (; k < track.sampleToChunk.length && track.sampleToChunk[k].first <= index + 1; k++) {
+                    _len = track.sampleToChunk[k].samplesPerChunk;
+                  }
+                  samplePos[0] += _len;
+                  samplePos[1] = _len;
                 }
                 samplePos[0] -= samplePos[1]
                 let samplelen = 0;
@@ -3055,10 +3101,10 @@
                   track.chunks.push(new EncodedAudioChunk({
                     type: "key",
                     data: this.arrayBuffer.slice(track.chunkOffset[i]+offset, track.chunkOffset[i]+offset+size),
-                    timestamp: Math.floor(timestamp * 1000 / track.timeScale),
-                    duration: Math.floor(durations[0] * 1000 / track.timeScale)
+                    timestamp: Math.floor(timestamp * main.fps.audio * 1000 / track.timeScale),
+                    duration: Math.floor(durations[0] * main.fps.audio * 1000 / track.timeScale)
                   }));
-                  timestamp += durations.splice(0, 1)[0] / track.timeScale;
+                  timestamp += durations.splice(0, 1)[0];
                   sample += 1;
                   offset += size;
                 }
@@ -3067,7 +3113,7 @@
               let decoder = new AudioDecoder({output:(audiodata)=>{this.audioDatas.push(audiodata);}, error:(e)=>{throw e;}});
               let config = {
                 codec: track.codec,
-                sampleRate: track.timeScale * 1000,
+                sampleRate: track.timeScale,
                 numberOfChannels: track.description.channels || 1,
                 hardwareAcceleration:track.hardwareAcceleration,
                 optimizeForLatency:track.optimizeForLatency,
@@ -3106,14 +3152,14 @@
         }
         async getFrame(frame) {
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
-          if (frame <= this.decodedFrame.video) {
+          if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
             await this.decoders.video.flush();
             this.frames.video.forEach((i)=>i.close());
             this.frames.video = [];
             this.__curVideoChunk = 0;
             this.decodedFrame.video = 0;
           }
-          while (this.frames.video.reduce((total, i)=>total+(i.duration / (1000 ** 2)) * main.fps.video, this.decodedFrame.video) / this.options[0].timeScale <= frame || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
+          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
             let chunk = track.chunks.at(this.__curVideoChunk);
             this.__curVideoChunk += 1;
             if (chunk) {
@@ -3125,16 +3171,16 @@
               await this.decoders.video.flush();
             }
           }
-          while (this.frames.video.length > 0 && ((this.frames.video[0].duration / (1000 ** 2)) * main.fps.video + this.decodedFrame.video) / this.options[0].timeScale < frame) {
+          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video) / this.options[0].timeScale < frame * 1000) {
             for (let i of this.frames.video.splice(0, 1)) {
-              this.decodedFrame.video += (i.duration / (1000 ** 2)) * main.fps.video;
+              this.decodedFrame.video += i.duration * main.fps.video / 1000;
               i.close();
             }
             if (this.frames.video.length == 0) {
               break;
             }
           }
-          return this.frames.video.at(0);
+          return this.frames.video.at(0)?.clone();
         }
         async getAudioNode() {
           this.audioBuffers = [];
