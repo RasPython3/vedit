@@ -3640,13 +3640,15 @@
           switch (name) {
             case "transparent":
               return TransparentEffect;
+            case "sepia":
+              return SepiaEffect;
             case "none":
             default:
               return EffectBase;
           }
         }
         constructor(name="none", displayName="<none>", options={}) {
-          super({name:`エフェクト[${displayName || name}]`}, undefined, "", SOURCE_TYPES.EFFECT);
+          super({name:`エフェクト[${displayName || name}]`}, undefined, "", SOURCE_TYPES.EFFECT, options);
           this._effectName = name;
           this.options.forEach((option)=>{
             let addition = {
@@ -3656,19 +3658,20 @@
             };
             for (let key of Object.keys(addition)) {
               option.addKey(key, addition[key]);
-              option.addEventListener("change-effectName", (e)=>{
-                if (e.value != this._effectName) {
-                  let newEffectCls = EffectBase.getClassFromName(e.value);
-                  let newEffect = new newEffectCls();
-                  newEffect.options[0].frames = this.options[0].frames;
-                  newEffect.options[0].effectType = this.options[0].effectType;
-                  newEffect.options[0].effectRange = this.options[0].effectRange;
-                  main.replaceSrcById(this.id, newEffect);
-                }
-              })
+              option.addEventListener("change-effectName", (e)=>this.changeClass(e.value));
             }
           });
           this.options.forEach((option)=>{option.redraw()});
+        }
+        changeClass(name) {
+          if (name != this._effectName) {
+            let newEffectCls = EffectBase.getClassFromName(name);
+            let newEffect = new newEffectCls();
+            newEffect.options[0].frames = this.options[0].frames;
+            newEffect.options[0].effectType = this.options[0].effectType;
+            newEffect.options[0].effectRange = this.options[0].effectRange;
+            main.replaceSrcById(this.id, newEffect);
+          }
         }
         setupDetail() {
           super.setupDetail();
@@ -3677,7 +3680,7 @@
           let label = document.createElement("label");
           label.innerText = "エフェクト";
           effectName.setAttribute("name", "effect-name");
-          effectName.append(...[["none", "<none>"], ["transparent","色の透過"]].map((text)=>{
+          effectName.append(...[["none", "<none>"], ["transparent","色の透過"], ["sepia", "セピア調"]].map((text)=>{
             let el = document.createElement("option");
             el.setAttribute("value", text[0]);
             el.innerText = text[1];
@@ -3843,6 +3846,41 @@
             if (Math.abs(hue - this.options[0].hue) <= 12 && Math.abs(sat - this.options[0].sat) < 0.33) {
               input[i] &= 0xffffff;
             }
+          }
+          if (target != input) {
+            input = new VideoFrame(input, {...target, transfer: [input.buffer]});
+            target.close();
+          }
+          return input;
+        }
+      }
+
+      class SepiaEffect extends EffectBase {
+        constructor() {
+          super("sepia", "セピア調");
+        }
+        async effect(target) {
+          let input;
+          if (VideoFrame.prototype.isPrototypeOf(target)) {
+            // must be RGBA
+            input = new Uint32Array(target.allocationSize() / 4);
+            await target.copyTo(input);
+          } else if (Uint32Array.prototype.isPrototypeOf(target)) {
+            input = target;
+          }
+          for (let i=0; i < input.length; i++) {
+            let hue, sat;
+            let r = input[i] & 0xff;
+            let g = (input[i] & 0xff00) >>> 8;
+            let b = (input[i] & 0xff0000) >>> 16;
+            let alpha = input[i] & 0xff000000;
+
+            // https://qiita.com/yoya/items/9c237caf86ea5ade2617#%E3%83%87%E3%82%B8%E3%82%BF%E3%83%AB%E3%81%AE%E3%82%BB%E3%83%94%E3%82%A2%E8%AA%BF%E3%83%95%E3%82%A3%E3%83%AB%E3%82%BF
+            let sr = Math.min(255, Math.round(0.393 * r + 0.769 * g + 0.189 * b));
+            let sg = Math.min(255, Math.round(0.349 * r + 0.686 * g + 0.168 * b));
+            let sb = Math.min(255, Math.round(0.272 * r + 0.534 * g + 0.131 * b));
+
+            input[i] = sr | (sg << 8) | (sb << 16) | alpha;
           }
           if (target != input) {
             input = new VideoFrame(input, {...target, transfer: [input.buffer]});
@@ -5165,250 +5203,255 @@
             }
             for (let [layerIndex, src] of handlingSources.flatMap((m, layer)=>[...m.values()].map((src)=>[layer, src]))) {
               src.options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame * 1000 - src.options[0].frames[0])/(src.options[0].frames[1]-src.options[0].frames[0]);option[key]=option.__option[key];}}))
-              let data = await src.getFrame(curFrame - Math.round(src.options[0].frames[0] / 1000));
-              //console.log(data);
-              if (data == undefined) {
-                continue;
+              if (EffectBase.prototype.isPrototypeOf(src) && src.options[0].effectType == "whole") {
+                monitor = await src.effect(monitor);
               }
-              if (VideoFrame.prototype.isPrototypeOf(data)) {
-                if (data.codedWidth == 0 || data.codedHeight == 0) {
-                  data.close();
+              else {
+                let data = await src.getFrame(curFrame - Math.round(src.options[0].frames[0] / 1000));
+                //console.log(data);
+                if (data == undefined) {
                   continue;
                 }
-                let rect = {
-                  width: src.options[0].width.curValue,
-                };
-                let temp;
-                let [Y, U, V] = [];
-                switch (data.format) {
-                  case "RGBA":
-                  case "RGBX":
-                    temp = new Uint32Array(data.displayWidth * data.displayHeight);
-                    await data.copyTo(temp);
-                    break;
-                  case "BGRA":
-                  case "BGRX":
-                    temp = new Uint32Array(data.displayWidth * data.displayHeight);
-                    await data.copyTo(temp);
-                    temp.forEach((value, index, array)=>{
-                      array[index] = ((0xff000000 & value) | ((value & 0xff0000) >>> 16)
-                        | (0xff00 & value)
-                        | ((0xff & value) << 16)) >>> 0;
-                    });
-                    break;
-                  case "I420":
-                    temp = new Uint8Array(data.allocationSize());
-                    [Y, U, V] = await data.copyTo(temp);
-                    //console.time("i420");
-                    temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
-                      let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/(Y.stride*2))*U.stride+Math.floor((index%Y.stride)/2)] - 128) / 255, (temp[V.offset+Math.floor(index/(Y.stride*2))*V.stride+Math.floor((index%Y.stride)/2)] - 128) / 255];
-                      return (0xff000000 | (Math.min(Math.max(0, (y + cb * 1.772) * 255) >>> 0, 255) << 16)
-                        | (Math.min(Math.max(0, (y + cb * (-0.34414) + cr * (-0.71414)) * 255) >>> 0, 255) << 8)
-                        | (Math.min(Math.max(0, (y + cr * 1.402) * 255) >>> 0, 255))) >>> 0;
-                    });
-                    //console.timeEnd("i420");
-                    break;
-                  case "I444":
-                    temp = new Uint8Array(data.allocationSize());
-                    [Y, U, V] = await data.copyTo(temp);
-                    //console.time("i420");
-                    temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
-                      let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/Y.stride)*U.stride+Math.floor(index%Y.stride)] - 128) / 255, (temp[V.offset+Math.floor(index/Y.stride)*V.stride+Math.floor(index%Y.stride)] - 128) / 255];
-                      return (0xff000000 | (Math.min(Math.max(0, (y + cb * 1.772) * 255) >>> 0, 255) << 16)
-                        | (Math.min(Math.max(0, (y + cb * (-0.34414) + cr * (-0.71414)) * 255) >>> 0, 255) << 8)
-                        | (Math.min(Math.max(0, (y + cr * 1.402) * 255) >>> 0, 255))) >>> 0;
-                    });
-                    break;
-                  case "I420A":
-                    temp = new Uint8Array(data.allocationSize());
-                    Y, U, V = await data.copyTo(temp)
-                    temp.forEach((value, index, array)=>{
-                      array[index] = ((0xff000000 & value) | (((0xff0000 & value) + (0xff & value) * 1.13983) >>> 0)
-                        | (((0xff0000 & value) + (0xff00 & value) * (-0.39465) + (0xff & value) * (-0.58060)) >>> 0)
-                        | (((0xff0000 & value) + (0xff00 & value) * 2.03211) >>> 0)) >>> 0;
-                    });
-                    break;
-                  default:
+                if (VideoFrame.prototype.isPrototypeOf(data)) {
+                  if (data.codedWidth == 0 || data.codedHeight == 0) {
                     data.close();
                     continue;
-                }
-                for (let index = layerIndex+1; index < handlingSources.length; index++) {
-                  for (let mayEffect of handlingSources[index].values()) {
-                    if (EffectBase.prototype.isPrototypeOf(mayEffect)) {
-                      if (Math.round(mayEffect.options[0].effectRange) >= index - layerIndex) {
-                        await mayEffect.effect(new Uint32Array(temp.buffer));
-                      }
-                    }
                   }
-                }
-                //console.time("scale");
-                let displayWidth = Math.round(src.options[0].width.curValue);
-                let displayHeight = Math.round(src.options[0].height.curValue);
-                let scaleWidth = displayWidth / data.displayWidth;
-                let scaleHeight = displayHeight / data.displayHeight;
-                if (scaleWidth  != 1 || scaleHeight != 1) {
-                  temp = new Uint32Array([...(function*(w,h,oldW,oldH){
-                    for(let y=0; y < h; y++) {
-                      for(let x=0; x < w; x++) {
-                        let srcX = Math.floor(x / scaleWidth);
-                        let srcY = Math.floor(y / scaleHeight);
-                        let deltaX = x / scaleWidth - srcX;
-                        let deltaY = y / scaleHeight - srcY;
-                        if (deltaX == 0 && deltaY == 0) {
-                          yield temp[srcX + srcY * oldW];
-                          continue;
-                        } else {
-                          var red = 0;
-                          var green = 0;
-                          var blue = 0;
-                          var alpha = 255;
-                          if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < oldW && srcY-deltaY < oldH) {
-                            let percentage = (1 - deltaX) * (1 - deltaY);
-                            let value = temp[srcX + srcY * oldW];
-                            red += (value & 0xff) * percentage;
-                            green += ((value & 0xff00) >>> 8) * percentage;
-                            blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                          }
-                          if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < oldW && srcY-deltaY < oldH) {
-                            let percentage = deltaX * (1 - deltaY);
-                            let value = temp[srcX+1 + srcY * oldW];
-                            red += (value & 0xff) * percentage;
-                            green += ((value & 0xff00) >>> 8) * percentage;
-                            blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                          }
-                          if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < oldW && srcY-deltaY+1 < oldH) {
-                            let percentage = (1 - deltaX) * deltaY;
-                            let value = temp[srcX + (srcY+1) * oldW];
-                            red += (value & 0xff) * percentage;
-                            green += ((value & 0xff00) >>> 8) * percentage;
-                            blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                          }
-                          if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < oldW && srcY-deltaY+1 < oldH) {
-                            let percentage = deltaX * deltaY;
-                            let value = temp[srcX+1 + (srcY+1) * oldW];
-                            red += (value & 0xff) * percentage;
-                            green += ((value & 0xff00) >>> 8) * percentage;
-                            blue += ((value & 0xff0000) >>> 16) * percentage;
-                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                          }
-                          yield ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
-                        | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
-                        | (Math.min(Math.max(0, Math.round(green)), 255) << 8)
-                        | Math.min(Math.max(0, Math.round(red)), 255)) >>> 0;
+                  let rect = {
+                    width: src.options[0].width.curValue,
+                  };
+                  let temp;
+                  let [Y, U, V] = [];
+                  switch (data.format) {
+                    case "RGBA":
+                    case "RGBX":
+                      temp = new Uint32Array(data.displayWidth * data.displayHeight);
+                      await data.copyTo(temp);
+                      break;
+                    case "BGRA":
+                    case "BGRX":
+                      temp = new Uint32Array(data.displayWidth * data.displayHeight);
+                      await data.copyTo(temp);
+                      temp.forEach((value, index, array)=>{
+                        array[index] = ((0xff000000 & value) | ((value & 0xff0000) >>> 16)
+                          | (0xff00 & value)
+                          | ((0xff & value) << 16)) >>> 0;
+                      });
+                      break;
+                    case "I420":
+                      temp = new Uint8Array(data.allocationSize());
+                      [Y, U, V] = await data.copyTo(temp);
+                      //console.time("i420");
+                      temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
+                        let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/(Y.stride*2))*U.stride+Math.floor((index%Y.stride)/2)] - 128) / 255, (temp[V.offset+Math.floor(index/(Y.stride*2))*V.stride+Math.floor((index%Y.stride)/2)] - 128) / 255];
+                        return (0xff000000 | (Math.min(Math.max(0, (y + cb * 1.772) * 255) >>> 0, 255) << 16)
+                          | (Math.min(Math.max(0, (y + cb * (-0.34414) + cr * (-0.71414)) * 255) >>> 0, 255) << 8)
+                          | (Math.min(Math.max(0, (y + cr * 1.402) * 255) >>> 0, 255))) >>> 0;
+                      });
+                      //console.timeEnd("i420");
+                      break;
+                    case "I444":
+                      temp = new Uint8Array(data.allocationSize());
+                      [Y, U, V] = await data.copyTo(temp);
+                      //console.time("i420");
+                      temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
+                        let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/Y.stride)*U.stride+Math.floor(index%Y.stride)] - 128) / 255, (temp[V.offset+Math.floor(index/Y.stride)*V.stride+Math.floor(index%Y.stride)] - 128) / 255];
+                        return (0xff000000 | (Math.min(Math.max(0, (y + cb * 1.772) * 255) >>> 0, 255) << 16)
+                          | (Math.min(Math.max(0, (y + cb * (-0.34414) + cr * (-0.71414)) * 255) >>> 0, 255) << 8)
+                          | (Math.min(Math.max(0, (y + cr * 1.402) * 255) >>> 0, 255))) >>> 0;
+                      });
+                      break;
+                    case "I420A":
+                      temp = new Uint8Array(data.allocationSize());
+                      Y, U, V = await data.copyTo(temp)
+                      temp.forEach((value, index, array)=>{
+                        array[index] = ((0xff000000 & value) | (((0xff0000 & value) + (0xff & value) * 1.13983) >>> 0)
+                          | (((0xff0000 & value) + (0xff00 & value) * (-0.39465) + (0xff & value) * (-0.58060)) >>> 0)
+                          | (((0xff0000 & value) + (0xff00 & value) * 2.03211) >>> 0)) >>> 0;
+                      });
+                      break;
+                    default:
+                      data.close();
+                      continue;
+                  }
+                  for (let index = layerIndex+1; index < handlingSources.length; index++) {
+                    for (let mayEffect of handlingSources[index].values()) {
+                      if (EffectBase.prototype.isPrototypeOf(mayEffect) && mayEffect.options[0].effectType == "separately") {
+                        if (Math.round(mayEffect.options[0].effectRange) >= index - layerIndex) {
+                          await mayEffect.effect(new Uint32Array(temp.buffer));
                         }
                       }
                     }
-                  })(displayWidth, displayHeight, data.displayWidth, data.displayHeight)]);
-                }
-                data.close();
-                //console.timeEnd("scale");
-                //console.time("rotate");
-                let cosA = Math.cos((src.options[0].rotate.curValue || 0) * 2 * Math.PI / 360);
-                let sinA = Math.sin((src.options[0].rotate.curValue || 0) * 2 * Math.PI / 360);
-                let xs = [0, displayWidth * cosA - displayHeight * sinA, displayWidth * cosA,  -1*displayHeight * sinA];
-                let ys = [0, displayWidth * sinA + displayHeight * cosA, displayWidth * sinA, displayHeight * cosA];
-                let offsetX = Math.min(...xs);
-                let offsetY = Math.min(...ys);
-                let w = Math.round(Math.max(...xs)-offsetX);
-                let h = Math.round(Math.max(...ys)-offsetY);
-                var temp2;
-                if ((src.options[0].rotate.curValue || 0) === 0 && 0) {
-                  temp2 = temp;
-                } else {
-                  temp2 = new Uint32Array(w * h);
-                  for (let y=0; y < h; y++) {
-                    for (let x=0; x < w; x++) {
-                      let X = (x + offsetX) * cosA + (y + offsetY) * sinA;
-                      let Y = -1 * (x + offsetX) * sinA + (y + offsetY) * cosA;
-                      if (X <= -1 || Y <= -1 || X >= displayWidth || Y >= displayHeight) {
-                        continue;
+                  }
+                  //console.time("scale");
+                  let displayWidth = Math.round(src.options[0].width.curValue);
+                  let displayHeight = Math.round(src.options[0].height.curValue);
+                  let scaleWidth = displayWidth / data.displayWidth;
+                  let scaleHeight = displayHeight / data.displayHeight;
+                  if (scaleWidth  != 1 || scaleHeight != 1) {
+                    temp = new Uint32Array([...(function*(w,h,oldW,oldH){
+                      for(let y=0; y < h; y++) {
+                        for(let x=0; x < w; x++) {
+                          let srcX = Math.floor(x / scaleWidth);
+                          let srcY = Math.floor(y / scaleHeight);
+                          let deltaX = x / scaleWidth - srcX;
+                          let deltaY = y / scaleHeight - srcY;
+                          if (deltaX == 0 && deltaY == 0) {
+                            yield temp[srcX + srcY * oldW];
+                            continue;
+                          } else {
+                            var red = 0;
+                            var green = 0;
+                            var blue = 0;
+                            var alpha = 255;
+                            if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < oldW && srcY-deltaY < oldH) {
+                              let percentage = (1 - deltaX) * (1 - deltaY);
+                              let value = temp[srcX + srcY * oldW];
+                              red += (value & 0xff) * percentage;
+                              green += ((value & 0xff00) >>> 8) * percentage;
+                              blue += ((value & 0xff0000) >>> 16) * percentage;
+                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                            }
+                            if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < oldW && srcY-deltaY < oldH) {
+                              let percentage = deltaX * (1 - deltaY);
+                              let value = temp[srcX+1 + srcY * oldW];
+                              red += (value & 0xff) * percentage;
+                              green += ((value & 0xff00) >>> 8) * percentage;
+                              blue += ((value & 0xff0000) >>> 16) * percentage;
+                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                            }
+                            if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < oldW && srcY-deltaY+1 < oldH) {
+                              let percentage = (1 - deltaX) * deltaY;
+                              let value = temp[srcX + (srcY+1) * oldW];
+                              red += (value & 0xff) * percentage;
+                              green += ((value & 0xff00) >>> 8) * percentage;
+                              blue += ((value & 0xff0000) >>> 16) * percentage;
+                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                            }
+                            if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < oldW && srcY-deltaY+1 < oldH) {
+                              let percentage = deltaX * deltaY;
+                              let value = temp[srcX+1 + (srcY+1) * oldW];
+                              red += (value & 0xff) * percentage;
+                              green += ((value & 0xff00) >>> 8) * percentage;
+                              blue += ((value & 0xff0000) >>> 16) * percentage;
+                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                            }
+                            yield ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
+                          | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
+                          | (Math.min(Math.max(0, Math.round(green)), 255) << 8)
+                          | Math.min(Math.max(0, Math.round(red)), 255)) >>> 0;
+                          }
+                        }
                       }
-                      let intX = Math.floor(X);
-                      let intY = Math.floor(Y);
-                      let deltaX = X - intX;
-                      let deltaY = Y - intY;
-                      var red = 0;
-                      var green = 0;
-                      var blue = 0;
-                      var alpha = 0;
-                      if (X-deltaX > -1 && Y-deltaY > -1 && X-deltaX < displayWidth && Y-deltaY < displayHeight) {
-                        let percentage = (1 - deltaX) * (1 - deltaY);
-                        let value = temp[intX + intY * displayWidth];
-                        red += (value & 0xff) * percentage;
-                        green += ((value & 0xff00) >>> 8) * percentage;
-                        blue += ((value & 0xff0000) >>> 16) * percentage;
-                        alpha += ((value & 0xff000000) >>> 24) * percentage;
+                    })(displayWidth, displayHeight, data.displayWidth, data.displayHeight)]);
+                  }
+                  data.close();
+                  //console.timeEnd("scale");
+                  //console.time("rotate");
+                  let cosA = Math.cos((src.options[0].rotate.curValue || 0) * 2 * Math.PI / 360);
+                  let sinA = Math.sin((src.options[0].rotate.curValue || 0) * 2 * Math.PI / 360);
+                  let xs = [0, displayWidth * cosA - displayHeight * sinA, displayWidth * cosA,  -1*displayHeight * sinA];
+                  let ys = [0, displayWidth * sinA + displayHeight * cosA, displayWidth * sinA, displayHeight * cosA];
+                  let offsetX = Math.min(...xs);
+                  let offsetY = Math.min(...ys);
+                  let w = Math.round(Math.max(...xs)-offsetX);
+                  let h = Math.round(Math.max(...ys)-offsetY);
+                  var temp2;
+                  if ((src.options[0].rotate.curValue || 0) === 0 && 0) {
+                    temp2 = temp;
+                  } else {
+                    temp2 = new Uint32Array(w * h);
+                    for (let y=0; y < h; y++) {
+                      for (let x=0; x < w; x++) {
+                        let X = (x + offsetX) * cosA + (y + offsetY) * sinA;
+                        let Y = -1 * (x + offsetX) * sinA + (y + offsetY) * cosA;
+                        if (X <= -1 || Y <= -1 || X >= displayWidth || Y >= displayHeight) {
+                          continue;
+                        }
+                        let intX = Math.floor(X);
+                        let intY = Math.floor(Y);
+                        let deltaX = X - intX;
+                        let deltaY = Y - intY;
+                        var red = 0;
+                        var green = 0;
+                        var blue = 0;
+                        var alpha = 0;
+                        if (X-deltaX > -1 && Y-deltaY > -1 && X-deltaX < displayWidth && Y-deltaY < displayHeight) {
+                          let percentage = (1 - deltaX) * (1 - deltaY);
+                          let value = temp[intX + intY * displayWidth];
+                          red += (value & 0xff) * percentage;
+                          green += ((value & 0xff00) >>> 8) * percentage;
+                          blue += ((value & 0xff0000) >>> 16) * percentage;
+                          alpha += ((value & 0xff000000) >>> 24) * percentage;
+                        }
+                        if (X-deltaX+1 > -1 && Y-deltaY > -1 && X-deltaX+1 < displayWidth && Y-deltaY < displayHeight) {
+                          let percentage = deltaX * (1 - deltaY);
+                          let value = temp[intX+1 + intY * displayWidth];
+                          red += (value & 0xff) * percentage;
+                          green += ((value & 0xff00) >>> 8) * percentage;
+                          blue += ((value & 0xff0000) >>> 16) * percentage;
+                          alpha += ((value & 0xff000000) >>> 24) * percentage;
+                        }
+                        if (X-deltaX > -1 && Y-deltaY+1 > -1 && X-deltaX < displayWidth && Y-deltaY+1 < displayHeight) {
+                          let percentage = (1 - deltaX) * deltaY;
+                          let value = temp[intX + (intY+1) * displayWidth];
+                          red += (value & 0xff) * percentage;
+                          green += ((value & 0xff00) >>> 8) * percentage;
+                          blue += ((value & 0xff0000) >>> 16) * percentage;
+                          alpha += ((value & 0xff000000) >>> 24) * percentage;
+                        }
+                        if (X-deltaX+1 > -1 && Y-deltaY+1 > -1 && X-deltaX+1 < displayWidth && Y-deltaY+1 < displayHeight) {
+                          let percentage = deltaX * deltaY;
+                          let value = temp[intX+1 + (intY+1) * displayWidth];
+                          red += (value & 0xff) * percentage;
+                          green += ((value & 0xff00) >>> 8) * percentage;
+                          blue += ((value & 0xff0000) >>> 16) * percentage;
+                          alpha += ((value & 0xff000000) >>> 24) * percentage;
+                        }
+                        temp2[x + y * w] = ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
+                          | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
+                          | (Math.min(Math.max(0, Math.round(green)), 255) << 8)
+                          | Math.min(Math.max(0, Math.round(red)), 255)) >>> 0;
                       }
-                      if (X-deltaX+1 > -1 && Y-deltaY > -1 && X-deltaX+1 < displayWidth && Y-deltaY < displayHeight) {
-                        let percentage = deltaX * (1 - deltaY);
-                        let value = temp[intX+1 + intY * displayWidth];
-                        red += (value & 0xff) * percentage;
-                        green += ((value & 0xff00) >>> 8) * percentage;
-                        blue += ((value & 0xff0000) >>> 16) * percentage;
-                        alpha += ((value & 0xff000000) >>> 24) * percentage;
-                      }
-                      if (X-deltaX > -1 && Y-deltaY+1 > -1 && X-deltaX < displayWidth && Y-deltaY+1 < displayHeight) {
-                        let percentage = (1 - deltaX) * deltaY;
-                        let value = temp[intX + (intY+1) * displayWidth];
-                        red += (value & 0xff) * percentage;
-                        green += ((value & 0xff00) >>> 8) * percentage;
-                        blue += ((value & 0xff0000) >>> 16) * percentage;
-                        alpha += ((value & 0xff000000) >>> 24) * percentage;
-                      }
-                      if (X-deltaX+1 > -1 && Y-deltaY+1 > -1 && X-deltaX+1 < displayWidth && Y-deltaY+1 < displayHeight) {
-                        let percentage = deltaX * deltaY;
-                        let value = temp[intX+1 + (intY+1) * displayWidth];
-                        red += (value & 0xff) * percentage;
-                        green += ((value & 0xff00) >>> 8) * percentage;
-                        blue += ((value & 0xff0000) >>> 16) * percentage;
-                        alpha += ((value & 0xff000000) >>> 24) * percentage;
-                      }
-                      temp2[x + y * w] = ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
-                        | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
-                        | (Math.min(Math.max(0, Math.round(green)), 255) << 8)
-                        | Math.min(Math.max(0, Math.round(red)), 255)) >>> 0;
                     }
                   }
-                }
-                //console.timeEnd("rotate");
-                //console.time("paste");
-                // ABGR(BGRA) -> ARGB(RGBA)
+                  //console.timeEnd("rotate");
+                  //console.time("paste");
+                  // ABGR(BGRA) -> ARGB(RGBA)
 
-                // rotation origin is center of object
-                offsetX -= (src.options[0].width.curValue * (cosA - 1) - src.options[0].height.curValue * sinA) / 2;
-                offsetY -= (src.options[0].width.curValue * sinA + src.options[0].height.curValue * (cosA - 1)) / 2;
+                  // rotation origin is center of object
+                  offsetX -= (src.options[0].width.curValue * (cosA - 1) - src.options[0].height.curValue * sinA) / 2;
+                  offsetY -= (src.options[0].width.curValue * sinA + src.options[0].height.curValue * (cosA - 1)) / 2;
 
-                if (src.options[0].posOriginRoot == "top-left") {
-                  offsetX += src.options[0].x.curValue;
-                  offsetY += src.options[0].y.curValue;
-                } else if (src.options[0].posOriginRoot == "center") {
-                  offsetX += src.options[0].x.curValue + this.size.width / 2;
-                  offsetY += src.options[0].y.curValue + this.size.height / 2;
-                }
-                if (src.options[0].posOrigin == "top-left") {
-                  // do nothing
-                } else if (src.options[0].posOrigin == "center") {
-                  offsetX -= src.options[0].width.curValue / 2;
-                  offsetY -= src.options[0].height.curValue / 2;
-                }
-                offsetX = Math.round(offsetX);
-                offsetY = Math.round(offsetY);
-                for (let y=0; y < h; y++) {
-                  for (let x=0; x < w; x++) {
-                    let value = temp2[x+y*w];
-                    if (value & 0xff000000 == 0) {continue;}
-                    let X = x + offsetX;
-                    let Y = y + offsetY;
-                    if (0 <= X && X <= this.size.width - 1 && 0 <= Y && Y <= this.size.height - 1) {
-                      let distIndex = X+Y*this.size.width;
-                      let dist = monitor[distIndex];
-                      let alpha = ((value & 0xff000000) >>> 24) * (1 - src.options[0].alpha.curValue) / 0xff;
-                      monitor[distIndex] = ((Math.round((dist & 0xff) * (1 - alpha) + (value & 0xff) * alpha) & 0xff) +
-                        (Math.round((dist & 0xff00) * (1 - alpha) + (value & 0xff00) * alpha) & 0xff00) +
-                        (Math.round((dist & 0xff0000) * (1 - alpha) + (value & 0xff0000) * alpha) & 0xff0000) | 0xff000000) >>> 0;
+                  if (src.options[0].posOriginRoot == "top-left") {
+                    offsetX += src.options[0].x.curValue;
+                    offsetY += src.options[0].y.curValue;
+                  } else if (src.options[0].posOriginRoot == "center") {
+                    offsetX += src.options[0].x.curValue + this.size.width / 2;
+                    offsetY += src.options[0].y.curValue + this.size.height / 2;
+                  }
+                  if (src.options[0].posOrigin == "top-left") {
+                    // do nothing
+                  } else if (src.options[0].posOrigin == "center") {
+                    offsetX -= src.options[0].width.curValue / 2;
+                    offsetY -= src.options[0].height.curValue / 2;
+                  }
+                  offsetX = Math.round(offsetX);
+                  offsetY = Math.round(offsetY);
+                  for (let y=0; y < h; y++) {
+                    for (let x=0; x < w; x++) {
+                      let value = temp2[x+y*w];
+                      if (value & 0xff000000 == 0) {continue;}
+                      let X = x + offsetX;
+                      let Y = y + offsetY;
+                      if (0 <= X && X <= this.size.width - 1 && 0 <= Y && Y <= this.size.height - 1) {
+                        let distIndex = X+Y*this.size.width;
+                        let dist = monitor[distIndex];
+                        let alpha = ((value & 0xff000000) >>> 24) * (1 - src.options[0].alpha.curValue) / 0xff;
+                        monitor[distIndex] = ((Math.round((dist & 0xff) * (1 - alpha) + (value & 0xff) * alpha) & 0xff) +
+                          (Math.round((dist & 0xff00) * (1 - alpha) + (value & 0xff00) * alpha) & 0xff00) +
+                          (Math.round((dist & 0xff0000) * (1 - alpha) + (value & 0xff0000) * alpha) & 0xff0000) | 0xff000000) >>> 0;
+                      }
                     }
                   }
                 }
