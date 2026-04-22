@@ -1733,16 +1733,6 @@
           if (m == undefined) {
             throw "given svg is not a svg.";
           }
-          let options = m.groups.options.matchAll(/(?<key>[a-zA-Z0-9:]+)(?:=(?<quote>['"])(?<value>(?:(?!\k<quote>).|\\\k<quote>)*)\k<quote>)?/g);
-          for (let option of options) {
-            if (option.groups.key == "width" && width == undefined) {
-              width = parseFloat(option.groups.value);
-            }
-            if (option.groups.key == "height" && height == undefined) {
-              height = parseFloat(option.groups.value);
-            }
-            svg.setAttribute(option.groups.key, option.groups.value || "");
-          }
           svg.innerHTML = m.groups.innerHTML;
         } else {
           throw "svg should be <svg> or svg text.";
@@ -1756,13 +1746,17 @@
           el.parentNode.style[key.replaceAll(/(?<=\w)-(?<figure>\W)/g, "$<figure>")] = value;
           el.remove();
         });
+        svg.setAttribute("width", width + "px");
+        svg.setAttribute("height", height + "px");
         let img = document.createElement("img");
         img.src = "data:image/svg+xml;charset=utf-8;base64,"+btoa(svg.outerHTML.replaceAll(/[^\x00-\x7f]+/g, (m)=>unescape(encodeURIComponent(m))));
         img.style.width = width + "px";
         img.style.height = height + "px";
-        img.setAttribute("width", Math.round(width));
-        img.setAttribute("height", Math.round(height));
+        img.setAttribute("width", width);
+        img.setAttribute("height", height);
         await img.decode();
+        width = Math.round(width);
+        height = Math.round(height);
         let bitmap = await createImageBitmap(img, 0, 0, width, height, {resizeWidth:width, resizeHeight:height});
         let videoFrame = new VideoFrame(bitmap, {timestamp:ms});
         return videoFrame;
