@@ -3618,6 +3618,7 @@
           let text = document.createElementNS("http://www.w3.org/2000/svg", "text");
           text.innerHTML = "<tspan>" + this.options[0].text.split(/\n/g).join(`</tspan><tspan x=\"0\" dy=\"${(this.options[0].lineSpacing || 0) + 1}em\">`) + "</tspan>";
           text.setAttribute("dominant-baseline", "text-before-edge");
+          text.style.fontWeight = this.options[0].fontWeight;
           this.__svg.appendChild(text);
           this.__svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
         }
