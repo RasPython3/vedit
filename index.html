@@ -1593,6 +1593,14 @@
       </div>
     </pop-up>
     <pop-up id="project-settings">
+      <section>
+        <label>スクリーンの幅</label>
+        <input name="screen-width" type="number">
+      </section>
+      <section>
+        <label>スクリーンの高さ</label>
+        <input name="screen-height" type="number">
+      </section>
     </pop-up>
     <script>
       /* 表示幅-> 8こ分
@@ -3836,10 +3844,6 @@
             audio: 30
           };
           this.sampleRate = 48000;
-          this.size = {
-            width: 1920,
-            height: 1080
-          };
           this.timeScale = 1;
           this.timelineWidth = document.querySelector(".layers").clientWidth;
           this.__timelineUnitWidth = -1;
@@ -3848,6 +3852,18 @@
           this.scrolling = false;
           this.__scrollTimeout = -1;
           this.pinchDelta = {x:0, y:0, z:0};
+
+          this.size = {
+            width: 1920,
+            height: 1080
+          };
+          document.querySelector("#project-settings input[name=\"screen-width\"]").addEventListener("change", (e)=>{
+            this.changeSize(e.target.value, this.size.height);
+          });
+          document.querySelector("#project-settings input[name=\"screen-height\"]").addEventListener("change", (e)=>{
+            this.changeSize(this.size.width, e.target.value);
+          });
+          this.changeSize(1920, 1080);
 
           this.makeCompatible();
           let unsupported = [];
@@ -4127,6 +4143,16 @@
             this.materials.push(material);
           }
           return material;
+        }
+
+        changeSize(width, height) {
+          let styleMap = document.getElementById("dynamic").sheet.cssRules[1].styleMap;
+          this.size.width = Math.max(1, Math.round(width));
+          this.size.height = Math.max(1, Math.round(height));
+          styleMap.set("--preview-width", this.size.width);
+          styleMap.set("--preview-height", this.size.height);
+          document.querySelector("#project-settings input[name=\"screen-width\"]").value = this.size.width;
+          document.querySelector("#project-settings input[name=\"screen-height\"]").value = this.size.height;
         }
 
         handleTimelineWidth() {
@@ -4645,7 +4671,7 @@
               throw "バージョンが違うため読み込めません。残念だったな。";
             }
             this.fps = data.fps;
-            this.size = data.size;
+            this.changeSize(data.size.width, data.size.height);
             for (let layer = this.layers.length-1; layer >= 0; layer--) {
               for (let index = this.layers[layer].length-1; index >= 0; index--) {
                 let src = this.layers[layer][index];
