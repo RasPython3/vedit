@@ -2254,6 +2254,9 @@
               option.addKey(key, addition[key]);
             }
             option.addEventListener("change", (e)=>{
+              if (this.__preview == undefined) {
+                return;
+              }
               if (e.key == "x") {
                 this.__preview.style.left = "calc(var(--unit-px) * " + e.value.curValue + "px" + (e.target.posOriginRoot=="center"?" + 50%":"") + ")";
               } else if (e.key == "y") {
@@ -2454,6 +2457,14 @@
             } else if (e.key == "y") {
               posY.begin.value = e.value.begin;
               posY.end.value = e.value.end;
+            } else if (e.key == "posOrigin") {
+              if (Array.from(origin.options).find((opt)=>opt.value == e.value) != undefined) {
+                origin.value = e.value;
+              }
+            } else if (e.key == "posOriginRoot") {
+              if (Array.from(originRoot.options).find((opt)=>opt.value == e.value) != undefined) {
+                originRoot.value = e.value;
+              }
             } else if (e.key == "width") {
               width[0].begin.value = this.options[0].width.begin;
               width[0].end.value = this.options[0].width.end;
@@ -2464,6 +2475,9 @@
               height[0].end.value = this.options[0].height.end;
               height[1].begin.value = this.height? Math.round(10000 * this.options[0].height.begin / this.height) / 100 : 100;
               height[1].end.value = this.height? Math.round(10000 * this.options[0].height.end / this.height) / 100 : 100;
+            } else if (e.key == "rotate") {
+              rotate.begin.value = Math.round(e.value.begin * 100) / 100;
+              rotate.end.value = Math.round(e.value.end * 100) / 100;
             } else if (e.key == "alpha") {
               alpha.begin.value = Math.round(e.value.begin * 10000) / 100;
               alpha.end.value = Math.round(e.value.end * 10000) / 100;
@@ -3302,6 +3316,7 @@
           this.options[0].span = [0, Math.ceil(1000 * main.fps.video)];
           if (format == "svg") {
             this.__svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            this.__preview = document.createElement("div"); // dummy
             file.text().then((text)=>{
               let m = text.match(/<svg *(?<options>(?:(?:[a-zA-Z0-9:]+)(?:=(?:(?:'(?:[^']|\\')*')|(?:"(?:[^"]|\\")*")))? *)*) *>(?<innerHTML>(?:.|\s)*)<\/svg>/);
               let options = m.groups.options.matchAll(/(?<key>[a-zA-Z0-9:]+)(?:=(?<quote>['"])(?<value>(?:(?!\k<quote>).|\\\k<quote>)*)\k<quote>)?/g);
@@ -3324,7 +3339,10 @@
                 this.__svg.setAttribute(option.groups.key, option.groups.value||"");
               }
               this.__svg.innerHTML = m.groups.innerHTML;
+              let __preview_style = this.__preview.getAttribute("style") || "";
+              this.__preview.remove();
               this.__preview = this.__svg.cloneNode(true);
+              this.__preview.setAttribute("style", __preview_style);
               this.aspect.begin = this.aspect.end = this.width / this.height;
               if (this.options[0].width == undefined || this.options[0].height == undefined) {
                 this.options[0].width.begin = this.options[0].width.end = this.width;
@@ -3569,17 +3587,17 @@
               text.value = e.value;
               this.__preview.children[0].innerText = this.__preview.children[1].innerText = e.value;
               this.calcAll();
-            } else if (e.key == "fontFamily") {
+            /*} else if (e.key == "fontFamily") {
               fontFamily.value = this.__preview.style.fontFamily = e.value;
-              this.calcAll();
+              this.calcAll();*/
             } else if (e.key == "fontSize") {
               size.begin.value = e.value.begin;
               size.end.value = e.value.end;
               this.__preview.style.fontSize = e.value.curValue + "px";
               this.calcAll();
-            } else if (e.key == "fontStyle") {
+            /*} else if (e.key == "fontStyle") {
               fontStyle.value = this.__preview.style.fontStyle = e.value;
-              this.calcAll();
+              this.calcAll();*/
             } else if (e.key == "fontWeight") {
               weight.value = this.__preview.style.fontWeight = e.value;
               this.calcAll();
@@ -3680,7 +3698,7 @@
             let el = document.createElement("option");
             el.setAttribute("value", text[0]);
             el.innerText = text[1];
-            if (text[0] == "separately") {
+            if (text[0] == this.options[0].effectType) {
               el.setAttribute("selected", "");
             }
             return el;
@@ -4256,7 +4274,7 @@
                 if (src.type == SOURCE_TYPES.VIDEO || src.type == SOURCE_TYPES.AUDIO) {
                   src.previewElement.currentTime = (src.options[0].span[0] + (curFrame - src.options[0].frames[0]) / src.options[0].timeScale) / (this.fps.video * 1000);
                 }
-                src.options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame * 1000 - src.options[0].frames[0])/(src.options[0].frames[1]-src.options[0].frames[0]);option[key]=option.__option[key];}}))
+                src.options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame - src.options[0].frames[0])/(src.options[0].frames[1]-src.options[0].frames[0]);option[key]=option.__option[key];}}))
               }
             }
           }
@@ -4343,7 +4361,7 @@
                 }
                 let leftDiff = Math.max(0, Math.round(left * 1000 / this.timeScale)) - this.layers[prevLayer][prevIndex].options[0].frames[0];
                 console.log(leftDiff);
-                if (left>=1.5 || left <= -1.5) {
+                if (Math.abs(left - pos.x + ppos.x) > 2) {
                   for (let option of this.layers[prevLayer][prevIndex].options) {
                     option.frames = [option.frames[0] + leftDiff, option.frames[1] + leftDiff];
                   }
@@ -4420,6 +4438,22 @@
 
         async handleKeyState(e) {
           this.ctrlKey = e.ctrlKey;
+          if (e.type == "keydown") {
+            switch (e.key) {
+              case "Delete":
+                for (let layer = 0; layer < this.layers.length; layer++) {
+                  for (let index = 0; index < this.layers[layer].length; index++) {
+                    let src = this.layers[layer][index];
+                    if (src.sourceElement?.children["src-focused"].checked) {
+                      this.removeSrcAt(layer, index);
+                      src.delete();
+                      return;
+                    }
+                  }
+                }
+              
+            }
+          }
         }
 
         async handleTimelineScroll(e) {
