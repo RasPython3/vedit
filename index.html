@@ -5299,6 +5299,11 @@
                 //console.timeEnd("rotate");
                 //console.time("paste");
                 // ABGR(BGRA) -> ARGB(RGBA)
+
+                // rotation origin is center of object
+                offsetX -= (src.options[0].width.curValue * (cosA - 1) - src.options[0].height.curValue * sinA) / 2;
+                offsetY -= (src.options[0].width.curValue * sinA + src.options[0].height.curValue * (cosA - 1)) / 2;
+
                 if (src.options[0].posOriginRoot == "top-left") {
                   offsetX += src.options[0].x.curValue;
                   offsetY += src.options[0].y.curValue;
@@ -5309,16 +5314,18 @@
                 if (src.options[0].posOrigin == "top-left") {
                   // do nothing
                 } else if (src.options[0].posOrigin == "center") {
-                  offsetX -= (src.options[0].width.curValue * cosA - src.options[0].height.curValue * sinA) / 2;
-                  offsetY -= (src.options[0].width.curValue * sinA + src.options[0].height.curValue * cosA) / 2;
+                  offsetX -= src.options[0].width.curValue / 2;
+                  offsetY -= src.options[0].height.curValue / 2;
                 }
+                offsetX = Math.round(offsetX);
+                offsetY = Math.round(offsetY);
                 for (let y=0; y < h; y++) {
                   for (let x=0; x < w; x++) {
                     let value = temp2[x+y*w];
                     if (value & 0xff000000 == 0) {continue;}
-                    let X = Math.round(x + offsetX);
-                    let Y = Math.round(y + offsetY);
-                    if (0 <= X && X <= this.size.width - 1 && 0 <= Y && y <= this.size.height - 1) {
+                    let X = x + offsetX;
+                    let Y = y + offsetY;
+                    if (0 <= X && X <= this.size.width - 1 && 0 <= Y && Y <= this.size.height - 1) {
                       let distIndex = X+Y*this.size.width;
                       let dist = monitor[distIndex];
                       let alpha = ((value & 0xff000000) >>> 24) * (1 - src.options[0].alpha.curValue) / 0xff;
