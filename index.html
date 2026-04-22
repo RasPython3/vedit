@@ -4232,7 +4232,6 @@
                 els = document.elementsFromPoint(e.touches[0].clientX, e.touches[0].clientY);
               }
             }
-            console.log(e);
             let src;
             if (els.some((el)=>{
               if (el.tagName == "SRC-OBJ") {
@@ -5120,7 +5119,6 @@
                   case "I420":
                     temp = new Uint8Array(data.allocationSize());
                     [Y, U, V] = await data.copyTo(temp);
-                    console.log([Y,U,V]);
                     //console.time("i420");
                     temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
                       let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/(Y.stride*2))*U.stride+Math.floor((index%Y.stride)/2)] - 128) / 255, (temp[V.offset+Math.floor(index/(Y.stride*2))*V.stride+Math.floor((index%Y.stride)/2)] - 128) / 255];
@@ -5133,7 +5131,6 @@
                   case "I444":
                     temp = new Uint8Array(data.allocationSize());
                     [Y, U, V] = await data.copyTo(temp);
-                    console.log([Y,U,V], 1);
                     //console.time("i420");
                     temp = Uint32Array.from(temp.slice(Y.offset, Y.offset+Y.stride*data.displayHeight), (value, index, array)=>{
                       let [y, cb, cr] = [Math.min(Math.max(0, (value-16)/219), 1), (temp[U.offset+Math.floor(index/Y.stride)*U.stride+Math.floor(index%Y.stride)] - 128) / 255, (temp[V.offset+Math.floor(index/Y.stride)*V.stride+Math.floor(index%Y.stride)] - 128) / 255];
