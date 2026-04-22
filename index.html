@@ -938,7 +938,7 @@
             return;
           }
           if (name == "name" || name == "type") {
-            this.#label.innertext = newValue + "("+this.TYPES[this.getAttribute("type").toUpperCase()]+")";
+            this.#label.innertext = this.getAttribute("name") + "("+this.TYPES[this.getAttribute("type").toUpperCase()]+")";
           }
         }
       }
@@ -2101,7 +2101,6 @@
           this.__type = type;
           let el = document.createElement("src-obj");
           el.setAttribute("type", SOURCE_TYPE_TEXTS[type]);
-          el.setAttribute("name", this.file.name);
           el.srcObj = this;
           let detail = document.createElement("div");
           this.__el = el;
@@ -2126,6 +2125,10 @@
               }
             });
           }
+          this.setTitle(this.file.name);
+        }
+        setTitle(title) {
+          this.__el.setAttribute("name", title.replace(/\s/g, " "));
         }
         get type() {
           return this.__type;
@@ -3413,7 +3416,7 @@
           return false;
         }
         constructor(text) {
-          super({name:"テキスト"}, undefined, "", SOURCE_TYPES.TEXT);
+          super({name: text}, undefined, "", SOURCE_TYPES.TEXT);
           this.options[0].text = text;
           this.__preview = document.createElement("div");
           this.__preview.setAttribute("class", "text");
@@ -3586,6 +3589,7 @@
             if (e.key == "text") {
               text.value = e.value;
               this.__preview.children[0].innerText = this.__preview.children[1].innerText = e.value;
+              this.setTitle(e.value);
               this.calcAll();
             /*} else if (e.key == "fontFamily") {
               fontFamily.value = this.__preview.style.fontFamily = e.value;
