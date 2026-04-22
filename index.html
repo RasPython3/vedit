@@ -849,12 +849,13 @@
           this.#mute.setAttribute("class", "mute");
           this.#volume.setAttribute("type", "range");
           this.#volume.setAttribute("min", "0");
-          this.#volume.setAttribute("max", "100");
+          this.#volume.setAttribute("max", "200");
           this.#volume.setAttribute("class", "volume");
           buttons.appendChild(this.#solo);
           buttons.appendChild(this.#mute);
           this.#tips.appendChild(buttons);
           this.#tips.appendChild(this.#volume);
+          this.#volume.onchange = (e)=>this.dispatchEvent(new CustomEvent("volumechange", {detail: parseFloat(this.#volume.value) / 100}));
           setTimeout(()=>{
           }, 0);
         }
@@ -863,6 +864,9 @@
         }
         disconnectedCallback() {
           this.#tips.remove();
+        }
+        setVolume(volume) {
+          this.#volume.value = Math.min(200, Math.max(0, volume * 100));
         }
       }
       class HTMLSourceObjectElement extends HTMLElement {
@@ -1287,8 +1291,6 @@
             <input name="time" type="range">
             <span class="sequence-scale"></span>
             <div class="wrapper"></div>
-            <li-layer index="0">
-            </li-layer>
           </ul>
         </div>
       </div>
@@ -3827,6 +3829,13 @@
         
       }
 
+      class LayerObject extends Array {
+        constructor(...args) {
+          super(...args);
+          this.volume = 1.0;
+        }
+      }
+
       class EditorMain extends EventTarget {
         constructor() {
           super();
@@ -3837,7 +3846,10 @@
           this.seqUnitIndex = 0;
           this.playing = false;
           this.span = [0, 0];
-          this.layers = [[],];
+
+          this.layers = [];
+          this.pushSrcAt(0, 0, null);
+
           this.materials = [];
           this.fps = {
             video: 30,
@@ -4074,31 +4086,54 @@
           document.querySelector("li-layer[index=\"0\"]").appendChild(src.sourceElement);
         }
 
+        _setVolumeOfLayer(layer, volume) {
+          let l = this.layers[layer];
+          return l.volume = volume;
+        }
+
+        setVolumeOfLayer(layer, volume) {
+          let result = this._setVolumeOfLayer(layer, volume);
+          document.querySelector("li-layer[index=\"" + layer + "\"]").setVolume(result);
+          return result;
+        }
+
+        getVolumeOfLayer(layer) {
+          let l = this.layers[layer];
+          return l.volume != undefined ? l.volume : 1.0;
+        }
+
         pushSrcAt(layer, index, src) {
           layer = Math.floor(layer);
-          index = Math.min(Math.floor(index), this.layers[layer].length);
-          this.layers[layer].splice(index, 0, src);
-          let dummy = this.layers[layer].filter((target, i)=>target!=src||i==index);
-          dummy.sort((a, b)=>a.options[0].frames[0]-b.options[0].frames[0]);
-          let dummyIndex = dummy.indexOf(src);
-          for (let i = Math.max(0, dummyIndex); i < dummy.length; i++) {
-            if (i > 0) {
-              let delay = dummy[i].options[0].frames[0] - dummy[i-1].options.at(-1).frames[1];
-              console.log(delay)
-              if (delay < 0) {
-                for (let option of dummy[i].options) {
-                  option.frames = option.frames.map((i)=>i-delay);
+          if (src) {
+            index = Math.min(Math.floor(index), this.layers[layer].length);
+            this.layers[layer].splice(index, 0, src);
+            let dummy = this.layers[layer].filter((target, i)=>target!=src||i==index);
+            dummy.sort((a, b)=>a.options[0].frames[0]-b.options[0].frames[0]);
+            let dummyIndex = dummy.indexOf(src);
+            for (let i = Math.max(0, dummyIndex); i < dummy.length; i++) {
+              if (i > 0) {
+                let delay = dummy[i].options[0].frames[0] - dummy[i-1].options.at(-1).frames[1];
+                console.log(delay)
+                if (delay < 0) {
+                  for (let option of dummy[i].options) {
+                    option.frames = option.frames.map((i)=>i-delay);
+                  }
+                } else if (i > dummyIndex) {
+                  break;
                 }
-              } else if (i > dummyIndex) {
-                break;
               }
             }
           }
-          if (this.layers.at(-1).length > 0) {
-            this.layers.push([]);
+          if (this.layers.length == 0 || this.layers.at(-1).length > 0) {
+            this.layers.push(new LayerObject());
             let el = document.createElement("li-layer");
-            el.setAttribute("index", layer+1);
+            el.setAttribute("index", this.layers.length - 1);
             document.querySelector(".layers").appendChild(el);
+            el.addEventListener("volumechange", (e)=>{
+              let index = parseInt(e.target.getAttribute("index"));
+              this._setVolumeOfLayer(index, e.detail);
+            });
+            el.setVolume(this.layers[this.layers.length - 1].volume);
           }
         }
 
@@ -4572,19 +4607,22 @@
             name: "",
             fps: this.fps,
             size: this.size,
-            layers: this.layers.filter((layer=>layer.length>0)).map((layer)=>{
-              return layer.map((src)=>{
-                let srcData = {};
-                if (File.prototype.isPrototypeOf(src.file)) {
-                  srcData.path = src.path;
-                }
-                srcData.type = src.type;
-                if (src.type == SOURCE_TYPES.EFFECT) {
-                  srcData.effectName = src.options[0].effectName;
-                }
-                srcData.options = src.options.map((option)=>option.__option);
-                return srcData;
-              });
+            layers: this.layers.map((layer)=>{
+              return {
+                "volume": layer.volume != undefined ? layer.volume : 1.0,
+                "objects": layer.map((src)=>{
+                  let srcData = {};
+                  if (File.prototype.isPrototypeOf(src.file)) {
+                    srcData.path = src.path;
+                  }
+                  srcData.type = src.type;
+                  if (src.type == SOURCE_TYPES.EFFECT) {
+                    srcData.effectName = src.options[0].effectName;
+                  }
+                  srcData.options = src.options.map((option)=>option.__option);
+                  return srcData;
+                })
+              };
             })
           };
           let fileHandle = await this.dir.getFileHandle("meta.json");
@@ -4683,21 +4721,23 @@
             let layerIndex = 0;
             let handles = [];
             let size = 0;
-            for (let layer of data.layers) {
+            // prepare layer data
+            data.layers = data.layers.map((l)=>Array.prototype.isPrototypeOf(l) ? {"volume": 1.0, "objects": l} : l);
+            for (let {objects} of data.layers) {
               handles.push([]);
-              for (let index = 0; index < layer.length; index++) {
+              for (let index = 0; index < objects.length; index++) {
                 if (!this.demo) {
                   let dir = this.dir;
                   let fileHandle;
-                  if (layer[index].path) {
-                    let parsedPath = layer[index].path.match(/(?:(?:\\\/)|[^\/])+/g);
+                  if (objects[index].path) {
+                    let parsedPath = objects[index].path.match(/(?:(?:\\\/)|[^\/])+/g);
                     for (let name of parsedPath.slice(0, -1)) {
                       dir = await dir.getDirectoryHandle(name);
                     }
                     fileHandle = await dir.getFileHandle(parsedPath.at(-1));
                     let material = await this.getMaterial(fileHandle);
                   }
-                  let cls = this.tree.getSourceClassFromType(layer[index].type) || SourceBase;
+                  let cls = this.tree.getSourceClassFromType(objects[index].type) || SourceBase;
                   let file;
                   if (fileHandle) {
                     file = await fileHandle.getFile();
@@ -4706,7 +4746,7 @@
                   handles.at(-1).push([cls, fileHandle, file?file.size:0]);
                 } else {
                   let buffer, mime;
-                  if (layer[index].path) {
+                  if (objects[index].path) {
                     let req = new XMLHttpRequest();
                     let promise = new Promise((resolve, reject)=>{
                       req.addEventListener("readystatechange", ()=>{
@@ -4718,7 +4758,7 @@
                       req.addEventListener("abort", reject);
                     });
                     req.responseType = "arraybuffer";
-                    req.open("GET", new URL(layer[index].path, this.dir));
+                    req.open("GET", new URL(objects[index].path, this.dir));
                     req.setRequestHeader("Pragma", "no-cache");
                     req.setRequestHeader("Cache-Control", "no-cache");
                     req.setRequestHeader("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
@@ -4730,7 +4770,7 @@
                       mime = undefined;
                     }
                   }
-                  let cls = this.tree.getSourceClassFromType(layer[index].type) || SourceBase;
+                  let cls = this.tree.getSourceClassFromType(objects[index].type) || SourceBase;
                   if (buffer) {
                     size += buffer.byteLength || 0;
                   }
@@ -4743,11 +4783,11 @@
             progress.min = 0;
             progress.value = 0;
             layerIndex = 0;
-            for (let layer of data.layers) {
-              for (let index = 0; index < layer.length; index++) {
+            for (let {volume, objects} of data.layers) {
+              for (let index = 0; index < objects.length; index++) {
                 let src;
                 let [cls, fileHandle, fileSize] = handles[layerIndex][index];
-                if (layer[index].type != SOURCE_TYPES.TEXT && layer[index].type != SOURCE_TYPES.EFFECT) {
+                if (objects[index].type != SOURCE_TYPES.TEXT && objects[index].type != SOURCE_TYPES.EFFECT) {
                   if (!this.demo) {
                     src = await cls.getSourceFromFileHandle(fileHandle);
                   } else {
@@ -4764,39 +4804,39 @@
                       })))(arrayBuffer),
                       arrayBuffer: ((buf)=>(async ()=>buf))(arrayBuffer),
                       type: mime,
-                      name: layer[index].path?layer[index].path.split("/").at(-1):"unnamed"
+                      name: objects[index].path?objects[index].path.split("/").at(-1):"unnamed"
                     };
-                    if (layer[index].path) {
-                      format = layer[index].path.match(/(?:(?<=\.)[a-zA-Z0-9]*)?$/)[0].toLowerCase();
+                    if (objects[index].path) {
+                      format = objects[index].path.match(/(?:(?<=\.)[a-zA-Z0-9]*)?$/)[0].toLowerCase();
                     }
                     if (cls == VideoSource) {
                       console.log(fileHandle);
                       if (!format) {
-                        src = new cls(fakeFile, layer[index].path, arrayBuffer);
+                        src = new cls(fakeFile, objects[index].path, arrayBuffer);
                       } else {
-                        src = new cls(fakeFile, layer[index].path, arrayBuffer, format);
+                        src = new cls(fakeFile, objects[index].path, arrayBuffer, format);
                       }
                     } else if (cls == AudioSource) {
                       let ctx = new AudioContext();
                       let audioBuffer = await ctx.decodeAudioData(arrayBuffer);
                       if (!format) {
-                        src = new cls(fakeFile, layer[index].path, audioBuffer);
+                        src = new cls(fakeFile, objects[index].path, audioBuffer);
                       } else {
-                        src = new cls(fakeFile, layer[index].path, audioBuffer, format);
+                        src = new cls(fakeFile, objects[index].path, audioBuffer, format);
                       }
                     } else if (cls == ImageSource) {
-                      src = new cls(fakeFile, layer[index].path, format);
+                      src = new cls(fakeFile, objects[index].path, format);
                     } else {
                       throw "デモ版では使えないはずの素材が読み込まれようとしたため失敗しました。";
                     }
                   }
-                } else if (layer[index].type == SOURCE_TYPES.EFFECT) {
-                  src = new (cls.getClassFromName(layer[index].effectName))();
+                } else if (objects[index].type == SOURCE_TYPES.EFFECT) {
+                  src = new (cls.getClassFromName(objects[index].effectName))();
                 } else {
                   src = new cls("");
                 }
                 let optionIndex = 0;
-                for (let option of layer[index].options) {
+                for (let option of objects[index].options) {
                   if (src.options.length < optionIndex+1) {
                     continue;
                   }
@@ -4819,6 +4859,7 @@
                 document.querySelector("li-layer[index=\""+layerIndex+"\"]").appendChild(src.sourceElement);
                 progress.value += fileSize;
               }
+              this.setVolumeOfLayer(layerIndex, volume != undefined ? volume : 1.0);
               layerIndex += 1;
             }
             let lastFrame = Math.max(0, ...this.layers.map((layer)=>Math.max(0, ...layer.map((src)=>src.options.at(-1).frames[1]))));
@@ -4974,11 +5015,13 @@
           let handlingSources = [];
           for (let layer of this.layers) {
             let timing = [];
+            let layernode = new GainNode(audioCtx, {gain: layer.volume != undefined ? layer.volume : 1.0});
+            layernode.connect(audioCtx.destination);
             for (let src of layer) {
               timing.push([...src.options[0].frames, src]);
               if (src.hasAudio()) {
                 let node = await src.getAudioNode();
-                node.connect(audioCtx.destination);
+                node.connect(layernode);
                 if (AudioBufferSourceNode.prototype.isPrototypeOf(node)) {
                   node.start(src.options[0].frames[0] / (this.fps.video * 1000), src.options[0].span[0] / (this.fps.video * 1000), (src.options[0].frames[1] - src.options[0].frames[0]) / (this.fps.video * 1000));
                 } else if (AudioScheduledSourceNode.prototype.isPrototypeOf(node)) {
