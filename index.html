@@ -4485,7 +4485,7 @@
             if (!source || !drag.moved || e.type == "pointercancel") {
               el.style.top = "";
               el.style.left = "calc(var(--unit-length) * "+source.options[0].frames[0]+" / 1000)";
-              el.style.width = "";
+              el.style.width = "calc(var(--unit-length) * "+(source.options[0].frames[1] - source.options[0].frames[0])+" / 1000)";
               return;
             }
               let curLayer = Math.min(this.layers.length-1, Math.max(0, Math.round(drag.prevLayer + (drag.origTop + e.clientY - drag.startY)/drag.layerHeight)));
