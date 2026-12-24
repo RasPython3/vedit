@@ -981,8 +981,9 @@
           if (e.target == this.#radio) {
             return;
           }
-          this.focus();
           this.#radio.click();
+          // mousedownのデフォルト動作でフォーカスがbodyへ戻るため、後から当て直す
+          setTimeout(()=>this.focus({preventScroll: true}), 0);
           if (this.__srcObj) {
             let el = this.__srcObj.detailElement;
             document.getElementsByClassName("detail")[0].replaceChildren(el);
