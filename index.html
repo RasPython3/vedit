@@ -888,6 +888,8 @@
           this.#constructed = true;
           setTimeout(()=>{
             this.setAttribute("tabindex", "0");
+            this.setAttribute("role", "button");
+            this.setAttribute("aria-pressed", "false");
             this.appendChild(this.#label);
             this.appendChild(this.#radio);
             this.appendChild(back);
@@ -901,10 +903,65 @@
         connectedCallback() {
           this.#label.innerText = this.getAttribute("name") + "("+this.TYPES[this.getAttribute("type").toUpperCase()]+")";
           this.addEventListener("click", this.showDetail);
+          this.addEventListener("keydown", this.handleKeydown);
+          this.#radio.addEventListener("change", this.syncPressed);
         }
 
         disconnectedCallback() {
           this.removeEventListener("click", this.showDetail);
+          this.removeEventListener("keydown", this.handleKeydown);
+          this.#radio.removeEventListener("change", this.syncPressed);
+        }
+
+        syncPressed = () => {
+          // radio group: clear pressed state on siblings, set on this one
+          for (let el of document.querySelectorAll("src-obj")) {
+            el.setAttribute("aria-pressed", el === this && this.#radio.checked ? "true" : "false");
+          }
+        }
+
+        handleKeydown = (e) => {
+          if (e.key == "Enter" || e.key == " ") {
+            e.preventDefault();
+            this.click();
+            return;
+          }
+          if (!["ArrowLeft", "ArrowRight", "PageUp", "PageDown"].includes(e.key)) {
+            return;
+          }
+          if (!this.__srcObj || typeof main == "undefined") {
+            return;
+          }
+          e.preventDefault();
+          let layer = main.layers.findIndex((l)=>l.includes(this.__srcObj));
+          if (layer < 0) {
+            return;
+          }
+          let index = main.layers[layer].indexOf(this.__srcObj);
+          let option = this.__srcObj.options[0];
+          // frames unit: 1000 = 1 video frame, fps*1000 = 1 second
+          let step = (e.shiftKey ? main.fps.video * 1000 : 1000) * (e.key == "ArrowLeft" ? -1 : 1);
+          if (e.key == "PageUp" || e.key == "PageDown") {
+            let curLayer = Math.min(main.layers.length - 1, Math.max(0, layer + (e.key == "PageUp" ? -1 : 1)));
+            if (curLayer == layer) {
+              return;
+            }
+            main.removeSrcAt(layer, index);
+            main.pushSrcAt(curLayer, main.layers[curLayer].length, this.__srcObj);
+            document.querySelector("li-layer[index=\""+curLayer+"\"]")?.appendChild(this);
+            this.focus();
+          } else if (e.altKey) {
+            // Alt+Arrow: trim end (Shift for larger step)
+            option.frames = [option.frames[0], Math.max(option.frames[0] + 1000, option.frames[1] + step)];
+          } else {
+            let diff = Math.max(-option.frames[0], step);
+            option.frames = [option.frames[0] + diff, option.frames[1] + diff];
+          }
+          if (e.key == "ArrowLeft" || e.key == "ArrowRight") {
+            main.pushSrcAt(layer, index, this.__srcObj);
+            main.removeSrcAt(layer, index);
+          }
+          main.handleTimelineWidth();
         }
 
         get srcObj() {
@@ -1393,6 +1450,7 @@
         </div>
       </form>
     </pop-up>
+    <div id="sr-status" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;"></div>
     <pop-up id="encoding" type="mordal">
       <div style="display: flex; flex-direction: column; align-items: center;">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640px" height="480px" xmlns:bx="https://boxy-svg.com">
@@ -1765,6 +1823,10 @@
       class Prompts {
         static show(element, buttons, iconUrl) {
           element = this.__checkText(element);
+          let status = document.getElementById("sr-status");
+          if (status) {
+            status.textContent = element.innerText ?? "";
+          }
           let frame = document.createElement("div");
           let body = document.createElement("div");
           if (iconUrl) {
@@ -2117,8 +2179,12 @@
             }, this.__el),
           ];
           this.setupDetail();
+          this.updateAriaLabel();
           for (let option of this.options) {
             option.addEventListener("change", (e)=>{
+              if (e.key == "frames") {
+                this.updateAriaLabel();
+              }
               if (e.key == "span") {
                 e.target.frames = [e.target.frames[0], e.target.frames[0] + Math.round((e.target.span[1] - e.target.span[0]) * e.target.timeScale)];
               } else if (e.key == "frames") {
@@ -2129,6 +2195,16 @@
         }
         get type() {
           return this.__type;
+        }
+        updateAriaLabel() {
+          let frames = this.options[0].frames;
+          let unit = 30 * 1000; // frames unit per second at fps=30
+          let start = (frames[0] / unit).toFixed(1);
+          let length = ((frames[1] - frames[0]) / unit).toFixed(1);
+          let typeText = this.__el.TYPES?.[SOURCE_TYPE_TEXTS[this.__type].toUpperCase()] ?? SOURCE_TYPE_TEXTS[this.__type];
+          this.__el.setAttribute("aria-label", this.file.name + "（" + typeText + "）開始" + start + "秒 長さ" + length + "秒");
+          this.__el.dataset.startFrame = frames[0];
+          this.__el.dataset.endFrame = frames[1];
         }
         get sourceElement() {
           return this.__el;
@@ -2156,6 +2232,10 @@
           ];
           span[0].setAttribute("class", "span-start");
           span[1].setAttribute("class", "span-end");
+          span[0].setAttribute("type", "number");
+          span[1].setAttribute("type", "number");
+          span[0].setAttribute("aria-label", "ソースの範囲 開始（ミリ秒）");
+          span[1].setAttribute("aria-label", "ソースの範囲 終了（ミリ秒）");
           div.append(label, span[0], ms.cloneNode(1), span[1], ms.cloneNode(1));
           this.__detail.appendChild(div);
 
@@ -2168,6 +2248,10 @@
           ];
           frames[0].setAttribute("class", "frames-start");
           frames[1].setAttribute("class", "frames-end");
+          frames[0].setAttribute("type", "number");
+          frames[1].setAttribute("type", "number");
+          frames[0].setAttribute("aria-label", "表示する期間 開始（ミリ秒）");
+          frames[1].setAttribute("aria-label", "表示する期間 終了（ミリ秒）");
           div.append(label, frames[0], ms.cloneNode(1), frames[1], ms.cloneNode(1));
           this.__detail.appendChild(div);
 
