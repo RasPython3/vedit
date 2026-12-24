@@ -982,8 +982,7 @@
             return;
           }
           this.#radio.click();
-          // mousedownのデフォルト動作でフォーカスがbodyへ戻るため、後から当て直す
-          setTimeout(()=>this.focus({preventScroll: true}), 0);
+          this.focus({preventScroll: true});
           if (this.__srcObj) {
             let el = this.__srcObj.detailElement;
             document.getElementsByClassName("detail")[0].replaceChildren(el);
@@ -4428,6 +4427,7 @@
             }
             e.preventDefault();
             el.click();
+            el.focus({preventScroll: true});
             let rect = el.getBoundingClientRect();
             let edge = Math.min(8, rect.width / 3);
             let mode = "move";
