@@ -952,9 +952,6 @@
             main.pushSrcAt(curLayer, main.layers[curLayer].length, this.__srcObj);
             document.querySelector("li-layer[index=\""+curLayer+"\"]")?.appendChild(this);
             this.focus();
-          } else if (e.altKey) {
-            // Alt+Arrow: trim end (Shift for larger step)
-            option.frames = [option.frames[0], Math.max(option.frames[0] + 1000, option.frames[1] + step)];
           } else {
             let diff = Math.max(-option.frames[0], step);
             option.frames = [option.frames[0] + diff, option.frames[1] + diff];
@@ -4425,14 +4422,7 @@
             e.stopPropagation();
             el.click();
             el.focus({preventScroll: true});
-            let rect = el.getBoundingClientRect();
-            let edge = Math.min(8, rect.width / 3);
             let mode = "move";
-            if (e.clientX - rect.left <= edge) {
-              mode = "trim-start";
-            } else if (rect.right - e.clientX <= edge) {
-              mode = "trim-end";
-            }
             let prevLayer = Number(el.parentElement.getAttribute("index"));
             let prevIndex = [...el.parentElement.children].indexOf(el);
             this.__drag = {
@@ -4443,7 +4433,7 @@
               moved: false,
             };
             el.style.zIndex = 15;
-            el.style.cursor = mode == "move" ? "grabbing" : "ew-resize";
+            el.style.cursor = "grabbing";
             try { el.setPointerCapture(e.pointerId); } catch {}
             let aborter = new AbortController();
             this.__drag.aborter = aborter;
@@ -4466,9 +4456,7 @@
             if (!drag || drag.pointerId != e.pointerId) {
               let el = document.elementsFromPoint(e.clientX, e.clientY).find((elm)=>elm.tagName == "SRC-OBJ");
               if (el) {
-                let rect = el.getBoundingClientRect();
-                let edge = Math.min(8, rect.width / 3);
-                el.style.cursor = (e.clientX - rect.left <= edge || rect.right - e.clientX <= edge) ? "ew-resize" : "grab";
+                el.style.cursor = "grab";
               }
               return;
             }
@@ -4478,16 +4466,8 @@
             if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
               drag.moved = true;
             }
-            if (drag.mode == "move") {
-              drag.el.style.left = Math.max(0, drag.origLeft + dx) + "px";
-              drag.el.style.top = (drag.origTop + dy) + "px";
-            } else if (drag.mode == "trim-start") {
-              let d = Math.min(dx, drag.origWidth - 4);
-              drag.el.style.left = Math.max(0, drag.origLeft + d) + "px";
-              drag.el.style.width = (drag.origWidth - d) + "px";
-            } else {
-              drag.el.style.width = Math.max(4, drag.origWidth + dx) + "px";
-            }
+            drag.el.style.left = Math.max(0, drag.origLeft + dx) + "px";
+            drag.el.style.top = (drag.origTop + dy) + "px";
           } else if (["pointerup", "pointercancel"].includes(e.type)) {
             this.__points = this.__points.filter((ev)=>ev.pointerId!=e.pointerId);
             let drag = this.__drag;
@@ -4508,8 +4488,6 @@
               el.style.width = "";
               return;
             }
-            let dxFrames = Math.round((e.clientX - drag.startX) * 1000 / this.timeScale);
-            if (drag.mode == "move") {
               let curLayer = Math.min(this.layers.length-1, Math.max(0, Math.round(drag.prevLayer + (drag.origTop + e.clientY - drag.startY)/drag.layerHeight)));
               let left = Math.max(0, drag.origLeft + e.clientX - drag.startX);
               let curIndex = this.layers[curLayer].filter((src, index)=>!(curLayer == drag.prevLayer && index == drag.prevIndex)).map((src)=>src.options[0].frames[0]).findIndex((frame)=>frame > left * 1000 / this.timeScale);
@@ -4531,23 +4509,6 @@
               this.removeSrcAt(drag.prevLayer, drag.prevIndex+(curLayer==drag.prevLayer&&curIndex < drag.prevIndex));
               let layer = document.querySelector("li-layer[index=\""+curLayer+"\"]");
               layer.replaceChildren(...this.layers[curLayer].map((src)=>src.sourceElement));
-            } else {
-              for (let option of source.options) {
-                if (drag.mode == "trim-start") {
-                  let d = Math.min(dxFrames, option.frames[1] - option.frames[0] - 1000);
-                  d = Math.max(d, -option.frames[0], -option.span[0] / option.timeScale);
-                  let origEnd = option.frames[1];
-                  option.span = [option.span[0] + d * option.timeScale, option.span[1]];
-                  option.frames = [option.frames[0] + d, origEnd];
-                } else {
-                  let d = Math.max(dxFrames, -(option.frames[1] - option.frames[0] - 1000));
-                  option.span = [option.span[0], option.span[1] + d * option.timeScale];
-                }
-              }
-              el.style.left = "calc(var(--unit-length) * "+source.options[0].frames[0]+" / 1000)";
-              el.style.width = "";
-              source.updateAriaLabel();
-            }
             this.handleTimelineWidth();
           } else if (["pointerleave", "pointerout"].includes(e.type)) {
             if (this.__points.some((ev)=>ev.pointerId == e.pointerId)) {
