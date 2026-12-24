@@ -977,6 +977,7 @@
           if (e.target == this.#radio) {
             return;
           }
+          this.focus();
           this.#radio.click();
           if (this.__srcObj) {
             let el = this.__srcObj.detailElement;
