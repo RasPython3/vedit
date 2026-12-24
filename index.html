@@ -4148,7 +4148,7 @@
           document.querySelector(".timeline").addEventListener("scrollend", (e)=>{console.log("scrollend");this.scrolling = false;});
           //document.querySelector(".layers > input[name=\"time\"]").addEventListener("change", async (e)=>{if (Math.random() > 0.5) {await this.handleSeek(e);}});
           document.querySelector(".layers > input[name=\"time\"]").addEventListener("input", async (e)=>{await this.handleSeek(e);});
-          document.querySelector(".layers").addEventListener("pointerdown", (e)=>{return this.handleSequencePointerEvent(e);});
+          document.querySelector(".layers").addEventListener("pointerdown", (e)=>{return this.handleSequencePointerEvent(e);}, {capture: true});
           document.querySelector(".layers").addEventListener("pointermove", (e)=>{return this.handleSequencePointerEvent(e);});
           document.querySelector(".layers").addEventListener("pointerup", (e)=>{return this.handleSequencePointerEvent(e);});
           document.querySelector(".layers").addEventListener("pointerout", (e)=>{return this.handleSequencePointerEvent(e);});
@@ -4422,6 +4422,7 @@
               return;
             }
             e.preventDefault();
+            e.stopPropagation();
             el.click();
             el.focus({preventScroll: true});
             let rect = el.getBoundingClientRect();
@@ -4444,6 +4445,11 @@
             el.style.zIndex = 15;
             el.style.cursor = mode == "move" ? "grabbing" : "ew-resize";
             try { el.setPointerCapture(e.pointerId); } catch {}
+            let aborter = new AbortController();
+            this.__drag.aborter = aborter;
+            window.addEventListener("pointermove", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
+            window.addEventListener("pointerup", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
+            window.addEventListener("pointercancel", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
           } else if (e.type == "pointermove") {
             if (this.__points.length == 2) {
               e.preventDefault();
@@ -4469,7 +4475,7 @@
             e.preventDefault();
             let dx = e.clientX - drag.startX;
             let dy = e.clientY - drag.startY;
-            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
               drag.moved = true;
             }
             if (drag.mode == "move") {
@@ -4489,6 +4495,9 @@
               return;
             }
             this.__drag = null;
+            if (drag.aborter) {
+              drag.aborter.abort();
+            }
             let el = drag.el;
             el.style.zIndex = "";
             el.style.cursor = "";
