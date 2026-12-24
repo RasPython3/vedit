@@ -318,6 +318,8 @@
       .preview > * {
         cursor: move;
         touch-action: none;
+        -webkit-user-drag: none;
+        user-select: none;
         position: absolute;
         top: 0;
         left: 0;
@@ -4158,6 +4160,8 @@
           document.querySelector(".layers").addEventListener("pointercancel", (e)=>{return this.handleSequencePointerEvent(e);});
           document.querySelector(".layers").addEventListener("wheel", (e)=>{return this.handleSequencePointerEvent(e);});
           document.querySelector(".preview").addEventListener("pointerdown", (e)=>{return this.handlePreviewPointerEvent(e);});
+          document.querySelector(".preview").addEventListener("dragstart", (e)=>{e.preventDefault();});
+          document.querySelector(".layers").addEventListener("dragstart", (e)=>{e.preventDefault();});
           document.querySelector(".preview").addEventListener("pointermove", (e)=>{return this.handlePreviewPointerEvent(e);});
           document.querySelector(".preview").addEventListener("pointerup", (e)=>{return this.handlePreviewPointerEvent(e);});
           document.querySelector(".preview").addEventListener("pointercancel", (e)=>{return this.handlePreviewPointerEvent(e);});
@@ -4421,7 +4425,8 @@
                 return;
               }
             }
-            let el = e.target.closest ? e.target.closest("src-obj") : null;
+            // 再生位置スライダーが上に重なっているため、座標からクリップを探す
+            let el = document.elementsFromPoint(e.clientX, e.clientY).find((elm)=>elm.tagName == "SRC-OBJ");
             if (!el || this.__drag) {
               return;
             }
@@ -4462,7 +4467,7 @@
             }
             let drag = this.__drag;
             if (!drag || drag.pointerId != e.pointerId) {
-              let el = e.target.closest ? e.target.closest("src-obj") : null;
+              let el = document.elementsFromPoint(e.clientX, e.clientY).find((elm)=>elm.tagName == "SRC-OBJ");
               if (el) {
                 let rect = el.getBoundingClientRect();
                 let edge = Math.min(8, rect.width / 3);
