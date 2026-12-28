@@ -4608,24 +4608,20 @@
 
         async handleTimelineScroll(e) {
           let scrollSlider = document.querySelector("input[name=\"timeline-scroll\"]");
+          let timeline = document.querySelector(".timeline");
           if (scrollSlider) {
-            let timeline = document.querySelector(".timeline");
             scrollSlider.max = Math.max(0, timeline.scrollWidth - timeline.clientWidth);
             scrollSlider.value = timeline.scrollLeft;
           }
           let seq = document.querySelector(".sequence-scale");
           let pxPerSec = this.timeScale * this.fps.video;
           let unitWidth = pxPerSec * (2 ** Math.ceil(Math.log2(80 / pxPerSec)));
-          let redraw = (unitWidth != this.__timelineUnitWidth);
-          if (redraw) {
-            this.__timelineUnitWidth = unitWidth;
-          }
-
+          let secPerScale = unitWidth / pxPerSec;
           document.getElementById("dynamic").sheet.rules[2].style.cssText = "--scale-length: " + unitWidth + "px";
-          let scrollLeft = document.querySelector(".timeline").scrollLeft;
-          let many = 4 + Math.ceil((document.querySelector(".timeline").clientWidth - document.querySelector(".layer-tips").clientWidth) / unitWidth);
-          let secPerScale = unitWidth / (this.timeScale * this.fps.video);
-
+          let scrollLeft = timeline.scrollLeft;
+          let viewWidth = timeline.clientWidth - document.querySelector(".layer-tips").clientWidth;
+          let startIndex = Math.max(0, Math.floor(scrollLeft / unitWidth));
+          let many = Math.ceil(viewWidth / unitWidth) + 2;
           function unitText(index) {
             let time = new TimeDelta(secPerScale*index);
             if (time.hour == 0) {
@@ -4638,72 +4634,15 @@
               return time.hour.toString()+":"+time.minute.toString().padStart(2, "0")+":"+time.second.toString().padStart(2, "0")+"."+time.millisecond.toString().padStart(3, "0");
             }
           }
-
-          let lefts = [];
-          let rights = [];
-          if (unitWidth*(this.seqUnitIndex+0) - scrollLeft > 0 || (seq.children.length != many && unitWidth*this.seqUnitIndex - scrollLeft >= 0)) {
-            for (let i = 0; i < many - seq.children.length; i++) {
-              let el = document.createElement("span");
-              el.innerText = unitText(this.seqUnitIndex+many-i-1);
-              lefts.push(el);
-            }
-            for (let i = 1; i < seq.children.length - many + 1 - lefts.length; i++) {
-              rights.push(seq.children.length-i);
-            }
-            for (let i = many - seq.children.length + 1; i < many - seq.children.length + Math.ceil(this.seqUnitIndex + 2 - scrollLeft/unitWidth) && this.seqUnitIndex >= i; i++) {
-              if (many+lefts.length-i < 0) {break;}
-              if (unitWidth*(this.seqUnitIndex+1+lefts.length) >= this.timelineWidth) {break;}
-              let el = document.createElement("span");
-              el.innerText=unitText(this.seqUnitIndex-i);
-              lefts.push(el);
-              rights.push(seq.children.length-i);
-            }
-            for (let i of lefts) {
-              seq.insertAdjacentElement("afterbegin", i);
-            }
-            for (let i of rights.slice(0, Math.max(0, rights.length + seq.children.length - many))) {
-              try {
-                seq.children[lefts.length+i].remove();
-              } catch(e) {}
-            }
-            this.seqUnitIndex -= rights.length;
-            seq.style.paddingLeft = "calc(var(--scale-length) * " + this.seqUnitIndex + ")";
+          let spans = [];
+          for (let i = 0; i < many; i++) {
+            let el = document.createElement("span");
+            el.innerText = unitText(startIndex + i);
+            spans.push(el);
           }
-          lefts = [];
-          rights = [];
-          if (unitWidth*(this.seqUnitIndex) - scrollLeft < 0 || (seq.children.length != many && unitWidth*this.seqUnitIndex - scrollLeft <= 0)) {
-            for (let i = many-seq.children.length; i > 0; i--) {
-              let el = document.createElement("span");
-              el.innerText = unitText(this.seqUnitIndex + many + i);
-              rights.push(el);
-            }
-            for (let i = 0; i < seq.children.length - many - rights.length; i++) {
-              lefts.push(i);
-            }
-            for (let i = many - seq.children.length; i < many - seq.children.length + Math.ceil(scrollLeft/unitWidth - this.seqUnitIndex - 2) && this.seqUnitIndex >= i; i++) {
-              if (i >= many+rights.length) {break;}
-              if (unitWidth*(this.seqUnitIndex+1-rights.length) <= 0) {break;}
-              lefts.push(i);
-              let el = document.createElement("span");
-              el.innerText = unitText(this.seqUnitIndex + many + i);
-              rights.push(el);
-            }
-            if (lefts.length >= seq.children.length) {
-              seq.replaceChildren(...rights.slice(-1*many));
-            } else {
-              lefts = lefts.reverse();
-              for (let i of rights) {
-                seq.insertAdjacentElement("beforeend", i);
-              }
-              for (let i of lefts.slice(0, Math.max(0, lefts.length + seq.children.length - many))) {
-                try {
-                  seq.children[i].remove();
-                } catch {}
-              }
-            }
-            this.seqUnitIndex += lefts.length;
-            seq.style.paddingLeft = "calc(var(--scale-length) * " + this.seqUnitIndex + ")";
-          }
+          seq.replaceChildren(...spans);
+          this.seqUnitIndex = startIndex;
+          seq.style.paddingLeft = (startIndex * unitWidth) + "px";
         }
 
         async playPreview(start, end) {
