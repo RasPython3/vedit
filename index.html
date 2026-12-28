@@ -650,7 +650,13 @@
         min-width: var(--scale-length);
         max-width: var(--scale-length);
         line-height: 100%;
-        background: linear-gradient(45deg, black, white);
+        background-color: #ccc;
+        background-image:
+          repeating-linear-gradient(to right, #666 0, #666 1px, transparent 1px, transparent calc(var(--scale-length) / 10)),
+          linear-gradient(to right, #000 0, #000 1px, transparent 1px);
+        background-size: 100% 0.35rem, 100% 0.7rem;
+        background-position: bottom left;
+        background-repeat: no-repeat;
       }
       .layer-tips > .sequence-scale-spacer {
         position: sticky;
