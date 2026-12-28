@@ -632,7 +632,8 @@
         display: inline-flex;
         position: sticky;
         top: 0;
-        width: 0;
+        width: 100%;
+        flex-wrap: nowrap;
         height: 1rem;
         margin: 0;
         margin-top: -1rem;
@@ -640,7 +641,7 @@
         border: none;
         background: #ccc;
         align-items: flex-start;
-        overflow: visible;
+        overflow: hidden;
         box-sizing: border-box;
         z-index: 4;
       }
@@ -4667,7 +4668,7 @@
             }
           }
           this.seqUnitIndex = startIndex;
-          seq.style.paddingLeft = (startIndex * unitWidth) + "px";
+          if (seq.firstChild) { seq.firstChild.style.marginLeft = (startIndex * unitWidth) + "px"; }
         }
 
         async playPreview(start, end) {
