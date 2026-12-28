@@ -4662,8 +4662,8 @@
           }
           for (let i = 0; i < many; i++) {
             let text = unitText(startIndex + i);
-            if (seq.children[i].innerText != text) {
-              seq.children[i].innerText = text;
+            if (seq.children[i].textContent != text) {
+              seq.children[i].textContent = text;
             }
           }
           this.seqUnitIndex = startIndex;
