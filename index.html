@@ -1351,6 +1351,7 @@
             <div class="wrapper"></div>
           </ul>
         </div>
+        <input name="timeline-scroll" type="range" min="0" max="0" value="0" aria-label="タイムライン横スクロール" style="width: 100%;">
       </div>
       <div class="side-panel">
         <input type="checkbox" class="nob">
@@ -4144,6 +4145,9 @@
           document.querySelector(".timeline").addEventListener("scroll", async (e)=>{await this.handleTimelineScroll(e);});
           document.querySelector(".timeline").addEventListener("scroll", (e)=>{console.log("scrollstart");this.pinchDelta={x:0, y:0, z:0};if (this.__scrollTimeout >= 0) {clearTimeout(this.__scrollTimeout);this.__ScrollTimeout = -1;}this.scrolling = true;this.__scrollTimeout = setTimeout(()=>{this.scrolling = false;this.__scrollTimeout = -1;}, 200);});
           document.querySelector(".timeline").addEventListener("scrollend", (e)=>{console.log("scrollend");this.scrolling = false;});
+          document.querySelector("input[name=\"timeline-scroll\"]").addEventListener("input", (e)=>{
+            document.querySelector(".timeline").scrollLeft = Number(e.target.value);
+          });
           //document.querySelector(".layers > input[name=\"time\"]").addEventListener("change", async (e)=>{if (Math.random() > 0.5) {await this.handleSeek(e);}});
           document.querySelector(".layers > input[name=\"time\"]").addEventListener("input", async (e)=>{await this.handleSeek(e);});
           document.querySelector(".layers").addEventListener("pointerdown", (e)=>{return this.handleSequencePointerEvent(e);}, {capture: true});
@@ -4374,6 +4378,12 @@
           document.querySelector(".layers").style.width = "calc(var(--unit-length) * " + timelineWidth + " / 1000)";
           document.querySelector(".layers").style.minWidth = "calc(var(--unit-length) * " + timelineWidth + " / 1000)";
           document.querySelector("input[name=\"time\"]").setAttribute("max", timelineWidth);
+          let scrollSlider = document.querySelector("input[name=\"timeline-scroll\"]");
+          if (scrollSlider) {
+            let timeline = document.querySelector(".timeline");
+            scrollSlider.max = Math.max(0, timeline.scrollWidth - timeline.clientWidth);
+            scrollSlider.value = timeline.scrollLeft;
+          }
           this.timelineWidth = timelineWidth;
           return timelineWidth;
         }
@@ -4597,6 +4607,12 @@
         }
 
         async handleTimelineScroll(e) {
+          let scrollSlider = document.querySelector("input[name=\"timeline-scroll\"]");
+          if (scrollSlider) {
+            let timeline = document.querySelector(".timeline");
+            scrollSlider.max = Math.max(0, timeline.scrollWidth - timeline.clientWidth);
+            scrollSlider.value = timeline.scrollLeft;
+          }
           let seq = document.querySelector(".sequence-scale");
           let pxPerSec = this.timeScale * this.fps.video;
           let unitWidth = pxPerSec * (2 ** Math.ceil(Math.log2(80 / pxPerSec)));
