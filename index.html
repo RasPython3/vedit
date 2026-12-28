@@ -4568,7 +4568,18 @@
         async handleKeyState(e) {
           this.ctrlKey = e.ctrlKey;
           if (e.type == "keydown") {
+            if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
+              return;
+            }
             switch (e.key) {
+              case "+":
+              case "=":
+                this.changeTimeScale(50);
+                break;
+              case "-":
+              case "_":
+                this.changeTimeScale(-50);
+                break;
               case "Delete":
                 for (let layer = 0; layer < this.layers.length; layer++) {
                   for (let index = 0; index < this.layers[layer].length; index++) {
