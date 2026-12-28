@@ -639,6 +639,7 @@
         z-index: 4;
       }
       .sequence-scale > span {
+        flex: none;
         height: 1rem;
         min-width: var(--scale-length);
         max-width: var(--scale-length);
@@ -4565,7 +4566,8 @@
 
         async handleTimelineScroll(e) {
           let seq = document.querySelector(".sequence-scale");
-          let unitWidth = this.timeScale * this.fps.video * (2**(Math.ceil(Math.log2((this.timeScale)))-1)) * (2**Math.ceil(Math.log2((document.querySelector(".timeline").clientWidth - document.querySelector(".layer-tips").clientWidth) / (4*this.fps.video))-1));
+          let pxPerSec = this.timeScale * this.fps.video;
+          let unitWidth = pxPerSec * (2 ** Math.ceil(Math.log2(80 / pxPerSec)));
           let redraw = (unitWidth != this.__timelineUnitWidth);
           if (redraw) {
             this.__timelineUnitWidth = unitWidth;
