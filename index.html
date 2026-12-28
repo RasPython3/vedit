@@ -4629,7 +4629,10 @@
           let pxPerSec = this.timeScale * this.fps.video;
           let unitWidth = pxPerSec * (2 ** Math.ceil(Math.log2(80 / pxPerSec)));
           let secPerScale = unitWidth / pxPerSec;
-          document.getElementById("dynamic").sheet.rules[2].style.cssText = "--scale-length: " + unitWidth + "px";
+          if (this.__timelineUnitWidth != unitWidth) {
+            this.__timelineUnitWidth = unitWidth;
+            document.getElementById("dynamic").sheet.rules[2].style.cssText = "--scale-length: " + unitWidth + "px";
+          }
           let scrollLeft = timeline.scrollLeft;
           let viewWidth = timeline.clientWidth - document.querySelector(".layer-tips").clientWidth;
           let startIndex = Math.max(0, Math.floor(scrollLeft / unitWidth));
@@ -4646,13 +4649,23 @@
               return time.hour.toString()+":"+time.minute.toString().padStart(2, "0")+":"+time.second.toString().padStart(2, "0")+"."+time.millisecond.toString().padStart(3, "0");
             }
           }
-          let spans = [];
-          for (let i = 0; i < many; i++) {
-            let el = document.createElement("span");
-            el.innerText = unitText(startIndex + i);
-            spans.push(el);
+          let scaleKey = startIndex + "/" + unitWidth + "/" + many;
+          if (this.__scaleKey == scaleKey) {
+            return;
           }
-          seq.replaceChildren(...spans);
+          this.__scaleKey = scaleKey;
+          while (seq.children.length < many) {
+            seq.appendChild(document.createElement("span"));
+          }
+          while (seq.children.length > many) {
+            seq.lastChild.remove();
+          }
+          for (let i = 0; i < many; i++) {
+            let text = unitText(startIndex + i);
+            if (seq.children[i].innerText != text) {
+              seq.children[i].innerText = text;
+            }
+          }
           this.seqUnitIndex = startIndex;
           seq.style.paddingLeft = (startIndex * unitWidth) + "px";
         }
