@@ -4414,6 +4414,18 @@
                 return;
               }
             }
+            if (e.ctrlKey && !this.__drag) {
+              // Ctrl+ドラッグでタイムラインを拡大縮小（右で拡大、左で縮小）
+              e.preventDefault();
+              e.stopPropagation();
+              this.__drag = {pointerId: e.pointerId, mode: "zoom", lastX: e.clientX};
+              let aborter = new AbortController();
+              this.__drag.aborter = aborter;
+              window.addEventListener("pointermove", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
+              window.addEventListener("pointerup", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
+              window.addEventListener("pointercancel", (ev)=>{return this.handleSequencePointerEvent(ev);}, {signal: aborter.signal});
+              return;
+            }
             // 再生位置スライダーが上に重なっているため、座標からクリップを探す
             let el = document.elementsFromPoint(e.clientX, e.clientY).find((elm)=>elm.tagName == "SRC-OBJ");
             if (!el || this.__drag) {
@@ -4454,6 +4466,12 @@
               return;
             }
             let drag = this.__drag;
+            if (drag && drag.mode == "zoom" && drag.pointerId == e.pointerId) {
+              e.preventDefault();
+              this.changeTimeScale(e.clientX - drag.lastX);
+              drag.lastX = e.clientX;
+              return;
+            }
             if (!drag || drag.pointerId != e.pointerId) {
               let el = document.elementsFromPoint(e.clientX, e.clientY).find((elm)=>elm.tagName == "SRC-OBJ");
               if (el) {
@@ -4478,6 +4496,9 @@
             this.__drag = null;
             if (drag.aborter) {
               drag.aborter.abort();
+            }
+            if (drag.mode == "zoom") {
+              return;
             }
             let el = drag.el;
             el.style.zIndex = "";
