@@ -4571,7 +4571,7 @@
               this.pinchDelta.x += e.deltaX;
               this.pinchDelta.y += e.deltaY;
               this.pinchDelta.z += e.deltaZ;
-              this.changeTimeScale(1 - ((this.pinchDelta.x + this.pinchDelta.y > 0) * 2)*(this.pinchDelta.x ** 2 + this.pinchDelta.y ** 2) ** 0.5);
+              this.changeTimeScale(-(this.pinchDelta.x + this.pinchDelta.y));
               this.pinchDelta = {x:0, y:0, z:0};
               this.__pinchTimeout = setTimeout(()=>{
                 delete this.__pinchTimeout;
@@ -4582,16 +4582,20 @@
         }
 
         changeTimeScale(value, center=0) {
+          let timeline = document.querySelector(".timeline");
+          let anchorPx = center || (timeline.scrollLeft + timeline.clientWidth / 2);
+          let anchorFrame = anchorPx / this.timeScale * 1000;
           this.timeScale = Math.min(this.timeScale * (10 ** (value / 500)), 1000);
           document.getElementById("dynamic").sheet.rules[0].style.cssText = "--unit-length: " + this.timeScale + "px;";
           this.handleTimelineWidth();
+          timeline.scrollLeft = Math.max(0, anchorFrame * this.timeScale / 1000 - timeline.clientWidth / 2);
           this.handleTimelineScroll();
         }
 
         async handleKeyState(e) {
           this.ctrlKey = e.ctrlKey;
           if (e.type == "keydown") {
-            if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) {
+            if (["TEXTAREA", "SELECT"].includes(e.target.tagName) || (e.target.tagName == "INPUT" && e.target.type != "range")) {
               return;
             }
             switch (e.key) {
