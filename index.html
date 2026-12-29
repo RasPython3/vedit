@@ -4588,6 +4588,7 @@
           this.timeScale = Math.min(this.timeScale * (10 ** (value / 500)), 1000);
           document.getElementById("dynamic").sheet.rules[0].style.cssText = "--unit-length: " + this.timeScale + "px;";
           this.handleTimelineWidth();
+          void timeline.scrollWidth;
           timeline.scrollLeft = Math.max(0, anchorFrame * this.timeScale / 1000 - timeline.clientWidth / 2);
           this.handleTimelineScroll();
         }
