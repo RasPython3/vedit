@@ -1234,6 +1234,9 @@
               <button name="create-effect" type="button">Create effect</button>
             </div>
             <div class="child">
+              <button name="create-voicevox" type="button">Create Voicevox</button>
+            </div>
+            <div class="child">
               <button name="search" type="button" disabled>Search</button>
             </div>
             <div class="child">
@@ -1691,7 +1694,8 @@
         IMAGE: 3,
         TEXT: 4,
         SHAPE: 5,
-        EFFECT: 6
+        EFFECT: 6,
+        VOICEVOX: 65
       }
       var SOURCE_TYPE_TEXTS = {
         0: "unknown",
@@ -3315,6 +3319,158 @@
         }
       }
 
+      class VoicevoxAudioSource extends AudioSource {
+        static check(file) {
+          return false;
+        }
+        constructor(endpoint="http://localhost:50021") {
+          super(null, null, null, SOURCE_TYPES.VOICEVOX);
+          this.endpoint = endpoint;
+          this.speakerCache = new Map();
+          this.aborter = new AbortController();
+          this.options.forEach((option)=>{
+            let addition = {
+              speakerId: null,
+              styleId: null,
+              text: "",
+              buffer: null
+            };
+            for (let key of Object.keys(addition)) {
+              option.addKey(key, addition[key]);
+            }
+            option.addEventListener("change", (e)=>{
+              if (e.key == "speakerId") {
+                e.target.styleId = this.speakerCache.get(e.value)?.styles.at(0)?.id;
+              } else if (e.key == "buffer") {
+                this.options[0].span = [0, this.audioBuffer ? Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000) : 1000];
+                if (this.__preview.src) {
+                  URL.revokeObjectURL(this.__preview.src);
+                }
+                this.blob = new Blob([e.value], {type: "audio/wav"});
+                this.__preview.src = URL.createObjectURL(this.blob);
+
+                let speaker = this.speakerCache.get(e.target.speakerId);
+                this.setTitle(speaker ? `${speaker.name}(${speaker.styles.find((style)=>style.id === e.target.styleId)?.name || "???"})_${e.target.text}` : "未設定");
+              }
+              if (["speakerId", "styleId", "text"].includes(e.key)) {
+                this.makeSynthesis();
+              }
+            });
+          });
+          this._setupDetail();
+        }
+        async callEndpoint(path, options={}, asJSON=false) {
+          let response = await fetch(
+            new URL(path, this.endpoint), {...options, referrerPolicy: 'no-referrer'}
+          );
+          if (asJSON) {
+            return await response.json();
+          } else {
+            return response;
+          }
+        }
+        async makeSynthesis() {
+          this.aborter.abort();
+          let query = await this.callEndpoint(`/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
+            method: "POST",
+            signal: this.aborter.signal
+          }, true);
+          let response = await this.callEndpoint(`/synthesis?speaker=${this.options[0].styleId}`, {
+            method: "POST",
+            body: JSON.stringify(query),
+            headers: {
+              "Content-Type": "application/json"
+            },
+            signal: this.aborter.signal
+          }, false);
+
+          let arrayBuffer = await response.arrayBuffer();
+          const ctx = new AudioContext();
+          this.audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
+          this.options[0].buffer = new Uint8Array(arrayBuffer);
+        }
+        setupDetail() {}
+        _setupDetail() {
+          super.setupDetail();
+          let div = document.createElement("div");
+          let speakerSelect = document.createElement("select");
+          let label = document.createElement("label");
+          label.innerText = "話し手";
+          speakerSelect.setAttribute("name", "speaker-select");
+          /*speakerSelect.appendChild(document.createElement("option"));
+          speakerSelect.lastElementChild.setAttribute("value", "");
+          speakerSelect.lastElementChild.innerText = "選択してください";*/
+          this.callEndpoint("/speakers", {}, true).then((speakers)=>{
+            for (let speaker of speakers) {
+              speaker.info = null;
+              this.speakerCache.set(speaker.speaker_uuid, speaker);
+              let el = document.createElement("option");
+              el.setAttribute("value", speaker.speaker_uuid);
+              el.innerText = speaker.name;
+              speakerSelect.appendChild(el);
+              (async (speaker, el)=>{
+                let info = await this.callEndpoint(`/speaker_info?speaker_uuid=${speaker.speaker_uuid}&resource_format=url`, {}, true);
+                speaker.info = info;
+              })(speaker, el);
+            }
+            if (this.options[0].speakerId === null) {
+              this.options[0].speakerId = speakers.at(0)?.speaker_uuid || null;
+            }
+          });
+          div.append(label, speakerSelect);
+
+          let styleSelect = document.createElement("select");
+          label = document.createElement("label");
+          label.innerText = "スタイル";
+          styleSelect.setAttribute("name", "style-select");
+          div.append(label, styleSelect);
+
+          let text = document.createElement("textarea");
+          text.setAttribute("name", "speak-text");
+          div.appendChild(text);
+          this.__detail.appendChild(div);
+
+          this.options[0].addEventListener("change", (e)=>{
+            if (e.key == "speakerId") {
+              let speaker = this.speakerCache.get(e.value);
+              speakerSelect.value = e.value;
+              styleSelect.replaceChildren();
+              if (speaker?.styles) {
+                for (let style of speaker.styles) {
+                  let el = document.createElement("option");
+                  el.setAttribute("value", style.id);
+                  el.innerText = style.name;
+                  styleSelect.appendChild(el);
+                }
+                e.target.styleSelect = speaker.styles[0].id;
+                styleSelect.disabled = false;
+              } else {
+                /* no style */
+                styleSelect.disabled = true;
+              }
+            } else if (e.key == "styleId") {
+              styleSelect.value = e.value;
+            } else if (e.key == "text") {
+              text.value = e.value || "";
+            }
+          });
+
+          speakerSelect.addEventListener("change", (e)=>{this.options[0].speakerId = e.target.value;});
+          styleSelect.addEventListener("change", (e)=>{this.options[0].styleId = e.target.value;});
+          text.addEventListener("input", (e)=>{this.options[0].text = e.target.value;});
+
+          this.options[0].redraw();
+        }
+        async getAudioNode() {
+          return new AudioBufferSourceNode(
+            this.ctx,
+            {
+              buffer: this.audioBuffer
+            }
+          );
+        }
+      }
+
       class ImageSource extends VisibleSourceBase {
         static check(file) {
           return file.type.startsWith("image/");
@@ -4077,6 +4233,7 @@
           document.getElementsByName("openpro")[0].addEventListener("click", async (e)=>{await this.loadProject();});
           document.getElementsByName("create-text")[0].addEventListener("click", async (e)=>{this.createText("テキスト");});
           document.getElementsByName("create-effect")[0].addEventListener("click", async (e)=>{this.createEffect();});
+          document.getElementsByName("create-voicevox")[0].addEventListener("click", async (e)=>{this.createSource(new VoicevoxAudioSource());});
           document.getElementsByName("play-preview")[0].addEventListener("click", async (e)=>{await this.playPreview();});
           document.getElementsByName("stop-preview")[0].addEventListener("click", async (e)=>{await this.stopPreview();});
           new ResizeObserver(()=>{document.getElementById("dynamic").sheet.rules[1].style.setProperty("--unit-px", document.querySelector(".preview").clientWidth / this.size.width);}).observe(document.querySelector(".preview"));
@@ -4204,6 +4361,12 @@
 
         createEffect() {
           let src = new EffectBase();
+          src.options[0].span = [0, 1000];
+          this.pushSrcAt(0, -1, src);
+          document.querySelector("li-layer[index=\"0\"]").appendChild(src.sourceElement);
+        }
+
+        createSource(src) {
           src.options[0].span = [0, 1000];
           this.pushSrcAt(0, -1, src);
           document.querySelector("li-layer[index=\"0\"]").appendChild(src.sourceElement);
@@ -4932,7 +5095,7 @@
               for (let index = 0; index < objects.length; index++) {
                 let src;
                 let [cls, fileHandle, fileSize] = handles[layerIndex][index];
-                if (objects[index].type != SOURCE_TYPES.TEXT && objects[index].type != SOURCE_TYPES.EFFECT) {
+                if (objects[index].type != SOURCE_TYPES.TEXT && objects[index].type != SOURCE_TYPES.EFFECT && objects[index].type != SOURCE_TYPES.VOICEVOX) {
                   if (!this.demo) {
                     src = await cls.getSourceFromFileHandle(fileHandle);
                   } else {
@@ -6176,7 +6339,8 @@
         [AudioSource, SOURCE_TYPES.AUDIO],
         [ImageSource, SOURCE_TYPES.IMAGE],
         [TextSource, SOURCE_TYPES.TEXT],
-        [EffectBase, SOURCE_TYPES.EFFECT]].forEach((i)=>{
+        [EffectBase, SOURCE_TYPES.EFFECT],
+        [VoicevoxAudioSource, SOURCE_TYPES.VOICEVOX]].forEach((i)=>{
           let callback = i[0].check;
           main.tree.register(i[0], callback, i[1]);
         });
