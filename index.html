@@ -1674,6 +1674,7 @@
         </svg>
         <progress style="width: 80%; margin: 2em;"></progress>
         <label style="margin: 1em;">エンコード中...</label>
+        <button name="encode-cancel" type="button">キャンセル</button>
       </div>
     </pop-up>
     <pop-up id="project-settings">
@@ -5145,6 +5146,15 @@
           await Prompts.showInfo("たぶん作ったぞ");
         }
 
+        checkEncodeState(state) {
+          if (state.error) {
+            throw state.error;
+          }
+          if (state.cancelled) {
+            throw new Error("エンコードをキャンセルしました。");
+          }
+        }
+
         async openEncodeSink(file) {
           if (this.demo) {
             // デモ用メモリSink: seekパッチ可能な倍々確保バッファ（O(n^2)連結を避ける）
@@ -5294,6 +5304,7 @@
           this.audioEncoder.encode(audioData);
           while (this.audioEncoder.encodeQueueSize > ENCODE_CONFIG.maxAudioEncodeQueue) {
             await new Promise((resolve)=>setTimeout(resolve, ENCODE_CONFIG.queuePollMs));
+            this.checkEncodeState(state);
           }
         }
 
@@ -5348,14 +5359,24 @@
             await this.writeEncodeChunkGroup(state, "video", videoEntries);
             await this.writeEncodeChunkGroup(state, "audio", audioEntries);
             state.nextSegment += 1;
+            let progress = document.querySelector("pop-up#encoding progress");
+            if (progress) {
+              progress.value = state.nextSegment;
+            }
+            this.checkEncodeState(state);
           }
         }
 
         async encode(file, options={}) {
+          if (this.__encoding) {
+            await Prompts.showError("すでにエンコード中です。");
+            return;
+          }
           if (this.dir == undefined && !this.demo) {
             await Prompts.showError("先に新規プロジェクトを作成またはプロジェクトを読み込んでね。");
             return;
           }
+          this.__encoding = true;
           let popup = document.querySelector("pop-up#encoding");
           let state = null;
           try {
@@ -5407,9 +5428,13 @@
               }
             };
             this.__encodeState = state;
+            let cancelButton = popup.querySelector("button[name=\"encode-cancel\"]");
+            if (cancelButton) {
+              cancelButton.onclick = ()=>{ state.cancelled = true; };
+            }
             let progress = popup.querySelector("progress");
             progress.value = 0;
-            progress.setAttribute("max", this.ms);
+            progress.setAttribute("max", segmentCount);
             this.generatedVideoFrames = [];
             let onEncoderError = (e)=>{
               console.error(e);
@@ -5493,7 +5518,7 @@
             await state.sink.write(mdatHeader);
             let curFrame = 0;
           while (this.ms > curFrame * 1000 / this.fps.video) {
-            progress.value = curFrame * 1000 / this.fps.video;
+            this.checkEncodeState(state);
             if (curFrame % state.segmentFrames == 0) {
               await this.renderEncodeAudioSegment(state, curFrame / state.segmentFrames);
               await this.writeReadyEncodeSegments(state, curFrame / state.segmentFrames - 1);
@@ -5777,8 +5802,10 @@
             }
             while (this.videoEncoder.encodeQueueSize > ENCODE_CONFIG.maxVideoEncodeQueue) {
               await new Promise((resolve)=>setTimeout(resolve, ENCODE_CONFIG.queuePollMs));
+              this.checkEncodeState(state);
             }
           }
+            this.checkEncodeState(state);
             await this.videoEncoder.flush();
             try { this.videoEncoder.close(); } catch {}
             while (this.generatedVideoFrames.length > 0) {
@@ -5794,6 +5821,7 @@
             }
             state.flushed = true;
             await this.writeReadyEncodeSegments(state, state.segmentCount);
+            this.checkEncodeState(state);
             await this.generateOutputVideo(file);
           } catch (e) {
             console.error(e);
@@ -5807,6 +5835,7 @@
             }
             await Prompts.showError(e?.message || String(e));
           } finally {
+            this.__encoding = false;
             try { popup.close(); } catch {}
           }
         }
