@@ -5218,174 +5218,260 @@
           return Math.ceil(reserve / 8) * 8;
         }
 
+        async renderEncodeAudioSegment(state, segmentIndex) {
+          if (!state.audioEnabled || segmentIndex >= state.segmentCount) {
+            return;
+          }
+          let segStartSample = 0;
+          let segEndSample = state.totalSamples;
+          if (segEndSample <= segStartSample) {
+            return;
+          }
+          let segStartSec = segStartSample / this.sampleRate;
+          let segEndSec = segEndSample / this.sampleRate;
+          let unit = this.fps.video * 1000; // frames/span の単位（1秒あたり）
+          let audioCtx = new OfflineAudioContext({
+            numberOfChannels: this.isStereo ? 2 : 1,
+            length: segEndSample - segStartSample,
+            sampleRate: this.sampleRate
+          });
+          for (let layer of this.layers) {
+            let layerNode = new GainNode(audioCtx, {gain: layer.volume != undefined ? layer.volume : 1.0});
+            layerNode.connect(audioCtx.destination);
+            for (let src of layer) {
+              if (!src.hasAudio() || !src.getAudioBuffers) {
+                continue;
+              }
+              let frames = src.options[0].frames;
+              let span = src.options[0].span;
+              let timelineStart = Math.max(frames[0] / unit, segStartSec);
+              let timelineEnd = Math.min(frames[1] / unit, segEndSec);
+              if (timelineEnd <= timelineStart) {
+                continue;
+              }
+              // 現行セマンティクス保存: playbackRate=1、src volume未適用
+              let sourceStart = span[0] / unit + (timelineStart - frames[0] / unit);
+              let sourceEnd = sourceStart + (timelineEnd - timelineStart);
+              let buffers = await src.getAudioBuffers();
+              let bufferStart = 0;
+              for (let buffer of buffers) {
+                let bufferEnd = bufferStart + buffer.length / buffer.sampleRate;
+                let overlapStart = Math.max(sourceStart, bufferStart);
+                let overlapEnd = Math.min(sourceEnd, bufferEnd);
+                if (overlapEnd > overlapStart) {
+                  let node = new AudioBufferSourceNode(audioCtx, {buffer});
+                  node.connect(layerNode);
+                  node.start(
+                    timelineStart - segStartSec + (overlapStart - sourceStart),
+                    overlapStart - bufferStart,
+                    overlapEnd - overlapStart
+                  );
+                }
+                bufferStart = bufferEnd;
+                if (bufferStart >= sourceEnd) {
+                  break;
+                }
+              }
+            }
+          }
+          let rendered = await audioCtx.startRendering();
+          let totalBuffer = new Float32Array(rendered.length * rendered.numberOfChannels);
+          for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+            totalBuffer.set(rendered.getChannelData(ch), rendered.length * ch);
+          }
+          let audioData = new AudioData({
+            format: "f32-planar",
+            sampleRate: rendered.sampleRate,
+            numberOfFrames: rendered.length,
+            numberOfChannels: rendered.numberOfChannels,
+            data: totalBuffer,
+            timestamp: Math.round(segStartSample * 1000000 / this.sampleRate)
+          });
+          if (state.lastAudioData) {
+            try { state.lastAudioData.close(); } catch {}
+          }
+          state.lastAudioData = audioData;
+          this.audioEncoder.encode(audioData);
+        }
+
+        async writeEncodeChunkGroup(state, trackType, entries) {
+          if (entries.length == 0) {
+            return;
+          }
+          let meta = state.meta[trackType];
+          let total = entries.reduce((sum, entry)=>sum + entry.chunk.byteLength, 0);
+          let bytes = new Uint8Array(total);
+          let offset = 0;
+          for (let entry of entries) {
+            if (entry.chunk.type == "key" && trackType == "video") {
+              meta.keys.push(meta.sizes.length + 1);
+            }
+            meta.sizes.push(entry.chunk.byteLength);
+            entry.chunk.copyTo(bytes.subarray(offset, offset + entry.chunk.byteLength));
+            offset += entry.chunk.byteLength;
+            try { entry.chunk.close(); } catch {}
+          }
+          meta.offsets.push(state.sink.position);
+          meta.perChunk.push(entries.length);
+          await state.sink.write(bytes);
+          state.mdatBytes += total;
+        }
+
+        async writeReadyEncodeSegments(state, currentSegment) {
+          if (!state.flushed || state.nextSegment >= state.segmentCount) {
+            return;
+          }
+          let videoEntries = state.pendingVideo;
+          state.pendingVideo = [];
+          let audioEntries = state.pendingAudio;
+          state.pendingAudio = [];
+          await this.writeEncodeChunkGroup(state, "video", videoEntries);
+          await this.writeEncodeChunkGroup(state, "audio", audioEntries);
+          state.nextSegment = state.segmentCount;
+        }
+
         async encode(file, options={}) {
-          if (this.dir == undefined) {
+          if (this.dir == undefined && !this.demo) {
             await Prompts.showError("先に新規プロジェクトを作成またはプロジェクトを読み込んでね。");
             return;
           }
-          if (this.demo) {
-            file = {
-              array: new Uint8Array(),
-              get buffer() {
-                console.log(this);
-                return this.array.buffer;
-              },
-              createWritable: async function() {
-                return {
-                  write: (chunk) => {
-                    return new Promise((resolve, reject) => {
-                      this.array = new Uint8Array([...this.array, ...chunk]);
-                      resolve();
-                    });
-                  },
-                  close: () => {},
-                  abort(err) {
-                    console.error(err);
-                  }
-                };
+          let popup = document.querySelector("pop-up#encoding");
+          let state = null;
+          try {
+            popup.activate();
+            this.encoderOptions = {
+              format: options.format || "mp4",
+              codecs: {
+                audio: (options.codecs || {}).audio || "aac",
+                video: (options.codecs || {}).video || "avc1"
               }
             };
-            console.log(file);
-          }
-          let popup = document.querySelector("pop-up#encoding");
-          let progress = popup.querySelector("progress");
-          progress.removeAttribute("max");
-          popup.querySelectorAll("svg g.src").forEach((g)=>{
-            g.setAttribute("class", "src");
-            g.style.display = "none";
-          });
-          popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
-          popup.activate();
-          this.encoderOptions = {
-            format:options.format || "mp4",
-            codecs: {
-              audio: (options.codecs || {}).audio || "aac",
-              video: (options.codecs || {}).video || "avc1"
+            this.videoEncoderMetadata = {};
+            this.audioEncoderMetadata = {};
+            let maxFrame = Math.max(...this.layers.flatMap((layer)=>layer.map((src)=>src.options.at(-1).frames[1])));
+            if (!Number.isFinite(maxFrame) || maxFrame <= 0) {
+              throw new Error("エンコードする素材がありません。");
             }
-          };
-          this.videoEncoderMetadata = {};
-          this.audioEncoderMetadata = {};
-          this.ms = Math.max(...this.layers.map((layer)=>Math.max(...layer.map((src)=>src.options.at(-1).frames[1])))) / this.fps.video;
-          if (this.demo) {
-            if (this.ms > ENCODE_CONFIG.demoMaxMs) {
+            this.ms = maxFrame / this.fps.video;
+            if (this.demo && this.ms > ENCODE_CONFIG.demoMaxMs) {
               await Prompts.showWarn("デモ版のため、動画の長さを10秒に切り詰めます。");
+              this.ms = ENCODE_CONFIG.demoMaxMs;
             }
-            this.ms = Math.min(ENCODE_CONFIG.demoMaxMs, this.ms);
-          }
-          this.generatedVideoFrames = [];
-          this.encodedVideoChunks = [];
-          this.encodedAudioChunks = [];
-          this.videoEncoder = new VideoEncoder({
-            output: (chunk, metadata)=>this.handleEncodedVideoChunk(chunk, metadata),
-            error: console.error
-          });
-          this.videoEncoder.configure({
-            codec:"avc1.42C029", //this.encoderOptions.codecs.video,
-            width: this.size.width,
-            height: this.size.height,
-            bitrateMode: "quantizer",
-            framerate: this.fps.video,
-            hardwareAcceleration: "prefer-hardware"
-          });
-          this.audioEncoder = new AudioEncoder({
-            output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
-            error: console.error
-          });
-          let audioconfig = await AudioEncoder.isConfigSupported({
-            codec:"mp4a.40.2",
-            sampleRate: this.sampleRate,
-            numberOfChannels: this.isStereo?2:1,
-            aac:{format:"aac"}
-          });
-          console.log(audioconfig);
-          if (audioconfig.supported) {
-            this.audioEncoder.configure(audioconfig.config);
-          } else {
-            this.encoderOptions.codecs.audio = undefined;
-          }
-          let audioCtx = new OfflineAudioContext({
-            numberOfChannels: this.isStereo?2:1,
-            length: Math.ceil(this.sampleRate * this.ms / 1000),
-            sampleRate: this.sampleRate
-          });
-          let workspace = document.createElement("svg");
-          let promises = [];
-          for (let layer of this.layers) {
-            for (let src of layer) {
-              if (src.hasAudio()) {
-                promises.push(src.decodeReady());
-              } else {
-                promises.push(src.decodeReady());
+            let totalFrames = Math.ceil(this.ms * this.fps.video / 1000);
+            let totalSamples = Math.ceil(this.sampleRate * this.ms / 1000);
+            let segmentFrames = totalFrames;
+            let segmentCount = 1;
+            state = {
+              segmentFrames,
+              segmentCount,
+              totalFrames,
+              totalSamples,
+              audioEnabled: false,
+              pendingVideo: [],
+              pendingAudio: [],
+              videoReceived: 0,
+              audioReceived: 0,
+              nextSegment: 0,
+              mdatBytes: 0,
+              flushed: false,
+              cancelled: false,
+              error: null,
+              lastAudioData: null,
+              sink: null,
+              reserve: 0,
+              ftypLength: 24,
+              meta: {
+                video: {sizes: [], offsets: [], perChunk: [], keys: []},
+                audio: {sizes: [], offsets: [], perChunk: [], keys: []}
               }
-            }
-          }
-          await Promise.all(promises);
-          // handle audio first, process in background
-          console.log(promises);
-          let timings = [];
-          let handlingSources = [];
-          for (let layer of this.layers) {
-            let timing = [];
-            let layernode = new GainNode(audioCtx, {gain: layer.volume != undefined ? layer.volume : 1.0});
-            layernode.connect(audioCtx.destination);
-            for (let src of layer) {
-              timing.push([...src.options[0].frames, src]);
-              if (src.hasAudio()) {
-                let node = await src.getAudioNode(audioCtx);
-                node.connect(layernode);
-                if (AudioBufferSourceNode.prototype.isPrototypeOf(node)) {
-                  node.start(src.options[0].frames[0] / (this.fps.video * 1000), src.options[0].span[0] / (this.fps.video * 1000), (src.options[0].frames[1] - src.options[0].frames[0]) / (this.fps.video * 1000));
-                } else if (AudioScheduledSourceNode.prototype.isPrototypeOf(node)) {
-                  node.start(src.options[0].frames[0] / (this.fps.video * 1000));
-                  node.stop(src.options[0].frames[1] / (this.fps.video * 1000));
-                } else {
-                  console.warn("unsupported AudioNode instance:", node);
-                }
-              }
-            }
-            timings.push(timing);
-            handlingSources.push(new Map());
-          }
-          let audioPromise = audioCtx.startRendering();
-          console.log("start audio encoding in background");
-          console.log("start video encoding");
-          console.log(timings);
-          // animation start
-          popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
-            popup.querySelectorAll("svg g.src").forEach((g)=>{
-              g.style.display = "";
+            };
+            this.__encodeState = state;
+            let progress = popup.querySelector("progress");
+            progress.value = 0;
+            progress.setAttribute("max", this.ms);
+            this.generatedVideoFrames = [];
+            let onEncoderError = (e)=>{
+              console.error(e);
+              if (!state.error) state.error = e instanceof Error ? e : new Error(String(e));
+            };
+            this.videoEncoder = new VideoEncoder({
+              output: (chunk, metadata)=>this.handleEncodedVideoChunk(chunk, metadata),
+              error: onEncoderError
             });
-            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "";
-          }, {once: true});
-          
-          popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = ()=>{
-            if (this.ms >= curFrame * 1000 / this.fps.video) {
-              let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))([...handlingSources.values()]);
-              popup.querySelectorAll("svg g.src").forEach((g)=>{
-                let srctype = srctypes.pop();
-                if (srctype == SOURCE_TYPES.VIDEO) {
-                  g.setAttribute("class", "src video");
-                } else if (srctype == SOURCE_TYPES.AUDIO) {
-                  g.setAttribute("class", "src audio");
-                } else if (srctype == SOURCE_TYPES.IMAGE) {
-                  g.setAttribute("class", "src image");
-                } else if (srctype == SOURCE_TYPES.TEXT) {
-                  g.setAttribute("class", "src text");
-                } else if (srctype == SOURCE_TYPES.SHAPE) {
-                  g.setAttribute("class", "src shape");
-                } else if (srctype == SOURCE_TYPES.EFFECT) {
-                  g.setAttribute("class", "src effect");
-                } else if (srctype == SOURCE_TYPES.UNKNOWN) {
-                  g.setAttribute("class", "src unknown");
-                } else {
-                  g.setAttribute("class", "src");
-                }
-              });
+            let videoConfig = {
+              codec: ENCODE_CONFIG.videoCodec,
+              width: this.size.width,
+              height: this.size.height,
+              bitrateMode: "quantizer",
+              framerate: this.fps.video,
+              hardwareAcceleration: "prefer-hardware",
+              latencyMode: "quality"
+            };
+            if (VideoEncoder.isConfigSupported) {
+              let supported = await VideoEncoder.isConfigSupported(videoConfig);
+              if (!supported.supported) {
+                throw new Error("この解像度・フレームレートでは映像エンコーダが使えません。");
+              }
+              videoConfig = supported.config;
             }
-          }
-          progress.value = 0;
-          progress.setAttribute("max", this.ms);
-          let curFrame = 0;
+            this.videoEncoder.configure(videoConfig);
+            this.audioEncoder = new AudioEncoder({
+              output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
+              error: onEncoderError
+            });
+            let audioConfig = await AudioEncoder.isConfigSupported({
+              codec: ENCODE_CONFIG.audioCodec,
+              sampleRate: this.sampleRate,
+              numberOfChannels: this.isStereo ? 2 : 1,
+              aac: {format: "aac"}
+            });
+            if (audioConfig.supported) {
+              this.audioEncoder.configure(audioConfig.config);
+              state.audioEnabled = true;
+            } else {
+              this.encoderOptions.codecs.audio = undefined;
+              console.warn("AudioEncoder (AAC) is not supported; encoding without audio.");
+            }
+            // decodeReady完了後に音声バッファを準備する（並行実行すると
+            // デコーダ未生成のまま空バッファがキャッシュされる）
+            for (let layer of this.layers) {
+              for (let src of layer) {
+                await src.decodeReady();
+              }
+            }
+            for (let layer of this.layers) {
+              for (let src of layer) {
+                if (src.hasAudio() && src.getAudioBuffers) {
+                  await src.getAudioBuffers();
+                }
+              }
+            }
+            let timings = [];
+            let handlingSources = [];
+            for (let layer of this.layers) {
+              let timing = [];
+              for (let src of layer) {
+                timing.push([...src.options[0].frames, src]);
+              }
+              timings.push(timing);
+              handlingSources.push(new Map());
+            }
+            // Sinkを開いて ftyp → free(moov予約) → mdatヘッダ を書く
+            state.sink = await this.openEncodeSink(file);
+            state.reserve = this.estimateMoovReserve(state);
+            let ftyp = new Uint8Array([0, 0, 0, 24, ...[..."ftypmp42"].map((ch)=>ch.charCodeAt(0)), 0, 0, 0, 0, ...[..."isommp42"].map((ch)=>ch.charCodeAt(0))]);
+            await state.sink.write(ftyp);
+            let freeHeader = new Uint8Array(8);
+            freeHeader.set(convertIntToArray(state.reserve, 4), 0);
+            freeHeader.set([..."free"].map((ch)=>ch.charCodeAt(0)), 4);
+            await state.sink.write(freeHeader);
+            await state.sink.write(new Uint8Array(state.reserve - 8));
+            let mdatHeader = new Uint8Array(16);
+            mdatHeader.set([0, 0, 0, 1], 0);
+            mdatHeader.set([..."mdat"].map((ch)=>ch.charCodeAt(0)), 4);
+            await state.sink.write(mdatHeader);
+            await this.renderEncodeAudioSegment(state, 0);
+            let curFrame = 0;
           while (this.ms > curFrame * 1000 / this.fps.video) {
             progress.value = curFrame * 1000 / this.fps.video;
             await new Promise((resolve, reject)=>{setTimeout(resolve, 0)}); // to make time for other tasks to process
@@ -5663,73 +5749,67 @@
             this.videoEncoder.encode(result);
             curFrame += 1;
           }
-
-          this.videoEncoder.flush().then(()=>{
-            try {
-              this.videoEncoder.close();
-            } catch {}
+            await this.videoEncoder.flush();
+            try { this.videoEncoder.close(); } catch {}
             while (this.generatedVideoFrames.length > 0) {
               this.generatedVideoFrames.pop().close();
             }
-            console.log("video encode finished.");
-            audioPromise.then((audioBuffer)=>{
-              var totalBuffer = new Float32Array(audioBuffer.length * audioBuffer.numberOfChannels);
-              for (let ch=0; ch < audioBuffer.numberOfChannels; ch++) {
-                let buffer = audioBuffer.getChannelData(ch);
-                console.log(buffer);
-                totalBuffer.set(buffer, audioBuffer.length * ch);
-              }
-              let audioData = new AudioData({
-                format: "f32-planar",
-                sampleRate: audioBuffer.sampleRate,
-                numberOfFrames: audioBuffer.length,
-                numberOfChannels: audioBuffer.numberOfChannels,
-                data: totalBuffer,
-                timestamp: 0
-              });
-              if (this.encoderOptions.codecs.audio) {
-                this.audioEncoder.encode(audioData);
-              }
-              this.audioEncoder.flush().finally(()=>{
-                try {
-                  this.audioEncoder.close();
-                } catch {}
-                console.log("audio encode finished.");
-                popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
-                  popup.querySelectorAll("svg g.src").forEach((g)=>{
-                    g.style.display = "none";
-                  });
-                  popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
-                  popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
-                }, {once: true});
-                this.generateOutputVideo(file).catch(console.error);
-              }).catch((e)=>{
-                if (this.encoderOptions.codecs.audio) {
-                  Prompts.showError(e.toString());
-                  console.error(e);
-                }
-              });
-            }).catch((e)=>{Prompts.showError(e.toString());console.error(e);});
-          }).catch((e)=>{Prompts.showError(e.toString());console.error(e);});
+            if (state.audioEnabled) {
+              await this.audioEncoder.flush();
+            }
+            try { this.audioEncoder.close(); } catch {}
+            if (state.lastAudioData) {
+              try { state.lastAudioData.close(); } catch {}
+              state.lastAudioData = null;
+            }
+            state.flushed = true;
+            await this.writeReadyEncodeSegments(state, state.segmentCount);
+            await this.generateOutputVideo(file);
+          } catch (e) {
+            console.error(e);
+            if (state?.sink) {
+              await state.sink.abort();
+            }
+            try { this.videoEncoder?.close(); } catch {}
+            try { this.audioEncoder?.close(); } catch {}
+            while (this.generatedVideoFrames?.length > 0) {
+              try { this.generatedVideoFrames.pop().close(); } catch {}
+            }
+            await Prompts.showError(e?.message || String(e));
+          } finally {
+            try { popup.close(); } catch {}
+          }
         }
 
         handleEncodedVideoChunk(chunk, metadata) {
-          this.encodedVideoChunks.push(chunk);
-          console.log("metadata: ", metadata);
+          let state = this.__encodeState;
           this.videoEncoderMetadata = {...this.videoEncoderMetadata, ...metadata};
-
-          if (chunk.type == "key") {
-            for (let i = this.generatedVideoFrames.length - 1; i > 0; i--) {
-              if (this.generatedVideoFrames[i].timestamp < chunk.timestamp) {
-                this.generatedVideoFrames.splice(i, 1)[0].close();
-              }
+          if (!state) {
+            try { chunk.close(); } catch {}
+            return;
+          }
+          let segment = Math.min(state.segmentCount - 1, Math.floor(state.videoReceived / state.segmentFrames));
+          state.videoReceived += 1;
+          state.pendingVideo.push({chunk, segment});
+          for (let i = this.generatedVideoFrames.length - 1; i >= 0; i--) {
+            if (this.generatedVideoFrames[i].timestamp <= chunk.timestamp) {
+              this.generatedVideoFrames.splice(i, 1)[0].close();
             }
           }
         }
 
         handleEncodedAudioChunk(chunk, metadata) {
-          this.encodedAudioChunks.push(chunk);
+          let state = this.__encodeState;
           this.audioEncoderMetadata = {...this.audioEncoderMetadata, ...metadata};
+          if (!state) {
+            try { chunk.close(); } catch {}
+            return;
+          }
+          let samplePosition = Math.round(chunk.timestamp * this.sampleRate / 1000000);
+          let segmentSamples = ENCODE_CONFIG.segmentSeconds * this.sampleRate;
+          let segment = Math.max(0, Math.min(state.segmentCount - 1, Math.floor(samplePosition / segmentSamples)));
+          state.audioReceived += 1;
+          state.pendingAudio.push({chunk, segment});
         }
 
         async generateOutputVideo(file) {
@@ -5739,11 +5819,7 @@
           let modificationTime = [...creationTime];
           let movieDuration = convertIntToArray(Math.ceil(this.ms*this.fps.video), 4);
           if (true) {
-            outputBoxes.push(new MP4Box("ftyp"));
             outputBoxes.push(new MP4Box("moov"));
-            outputBoxes.push(new MP4Box("mdat"));
-
-            outputBoxes[0].child = new Uint8Array([..."mp42\0\0\0\0isommp42"].map((ch)=>ch.charCodeAt(0)));
 
             /*  moov
                 mvhd
@@ -5768,33 +5844,33 @@
                 stss
                 mdat */
 
-            outputBoxes[1].child = [
+            outputBoxes[0].child = [
               new MP4Box("mvhd"),
             ];
 
 
-            outputBoxes[1].child[0].child  = new Uint8Array(100);
-            outputBoxes[1].child[0].child.set([0], 0);
-            outputBoxes[1].child[0].child.set([0, 0, 0], 1);
-            outputBoxes[1].child[0].child.set(creationTime, 4);
-            outputBoxes[1].child[0].child.set(modificationTime, 8);
-            outputBoxes[1].child[0].child.set(convertIntToArray(this.fps.video*1000, 4), 12);
-            outputBoxes[1].child[0].child.set(convertIntToArray(Math.ceil(this.ms*this.fps.video), 4), 16);
-            outputBoxes[1].child[0].child.set([0, 1, 0, 0], 20);
-            outputBoxes[1].child[0].child.set([1, 0], 24);
+            outputBoxes[0].child[0].child  = new Uint8Array(100);
+            outputBoxes[0].child[0].child.set([0], 0);
+            outputBoxes[0].child[0].child.set([0, 0, 0], 1);
+            outputBoxes[0].child[0].child.set(creationTime, 4);
+            outputBoxes[0].child[0].child.set(modificationTime, 8);
+            outputBoxes[0].child[0].child.set(convertIntToArray(this.fps.video*1000, 4), 12);
+            outputBoxes[0].child[0].child.set(convertIntToArray(Math.ceil(this.ms*this.fps.video), 4), 16);
+            outputBoxes[0].child[0].child.set([0, 1, 0, 0], 20);
+            outputBoxes[0].child[0].child.set([1, 0], 24);
             // 10 bytes reserved
-            outputBoxes[1].child[0].child.set([
+            outputBoxes[0].child[0].child.set([
               [0, 1, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0],
               [0, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 0],
               [0, 0, 0, 0], [0, 0, 0, 0], [64, 0, 0, 0]
             ].flat(), 36); //matrix, 36 bytes, 16.16 fixed float
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 72);
-            outputBoxes[1].child[0].child.copyWithin(76, 16, 20);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 80);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 84);
-            outputBoxes[1].child[0].child.copyWithin(88, 16, 20);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 92);
-            outputBoxes[1].child[0].child.set([0, 0, 0, 0], 96); //next track id
+            outputBoxes[0].child[0].child.set([0, 0, 0, 0], 72);
+            outputBoxes[0].child[0].child.copyWithin(76, 16, 20);
+            outputBoxes[0].child[0].child.set([0, 0, 0, 0], 80);
+            outputBoxes[0].child[0].child.set([0, 0, 0, 0], 84);
+            outputBoxes[0].child[0].child.copyWithin(88, 16, 20);
+            outputBoxes[0].child[0].child.set([0, 0, 0, 0], 92);
+            outputBoxes[0].child[0].child.set([0, 0, 0, 0], 96); //next track id
 
             let tracks = [];
             if (this.encoderOptions.codecs.video) {
@@ -5811,7 +5887,7 @@
               let tr = new MP4Box("trak");
               let trackTimeScale = convertIntToArray((track.type=="video")?(this.fps.video*1000):this.sampleRate, 4);
               let duration = convertIntToArray(Math.ceil(this.ms*((track.type=="video")?this.fps.video:(this.sampleRate/1000))), 4);
-              outputBoxes[1].child.push(tr);
+              outputBoxes[0].child.push(tr);
               tr.child = [
                 new MP4Box("tkhd"),
                 new MP4Box("mdia")
@@ -5885,7 +5961,7 @@
                 new MP4Box("stsd", true),
                 new MP4Box("stts"),
                 new MP4Box("stsc"),
-                new MP4Box("stco"),
+                new MP4Box("co64"),
                 new MP4Box("stsz"),
               ];
 
@@ -5971,26 +6047,14 @@
                 stbl.child[1].child.set([0], 0);
                 stbl.child[1].child.set([0, 0, 0], 1);
                 stbl.child[1].child.set([0, 0, 0, 1], 4);
-                stbl.child[1].child.set([...convertIntToArray(this.encodedVideoChunks.length, 4), ...convertIntToArray(1000, 4)], 8);
+                stbl.child[1].child.set([...convertIntToArray(this.__encodeState.meta.video.sizes.length, 4), ...convertIntToArray(1000, 4)], 8);
 
                 let stsc_entries = [];
-                var stsc_chunkIndex = 0;
-                for (let i = 0; i < this.encodedVideoChunks.length; i++) {
-                  if (this.encodedVideoChunks[i].type == "delta") {
-                    stsc_entries.at(-1)[1]++;
-                  } else {
-                    stsc_chunkIndex++;
-                    if (stsc_entries.length > 1 && stsc_entries.at(-1)[1] == stsc_entries.at(-2)[1]) {
-                      stsc_entries.at(-1)[0] = stsc_chunkIndex;
-                      stsc_entries.at(-1)[1] = 1;
-                    } else {
-                      stsc_entries.push([stsc_chunkIndex, 1, 1])
-                    }
+                this.__encodeState.meta.video.perChunk.forEach((count, index)=>{
+                  if (stsc_entries.length == 0 || stsc_entries.at(-1)[1] != count) {
+                    stsc_entries.push([index + 1, count, 1]);
                   }
-                }
-                if (stsc_entries.length > 1 && stsc_entries.at(-1)[1] == stsc_entries.at(-2)[1]) {
-                  stsc_entries.pop();
-                }
+                });
                 
                 stbl.child[2].child = new Uint8Array(8 + 12*stsc_entries.length);
                 stbl.child[2].child.set([0], 0);
@@ -5998,29 +6062,26 @@
                 stbl.child[2].child.set(convertIntToArray(stsc_entries.length, 4), 4);
                 stbl.child[2].child.set(stsc_entries.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
-                track.chunkSize = this.encodedVideoChunks.filter((chunk)=>chunk.type=="key").length;
+                track.chunkSize = this.__encodeState.meta.video.perChunk.length;
 
                 track.stco = stbl.child[3];
                 stbl.child[3].child = new Uint8Array(8 + track.chunkSize*8);
                 stbl.child[3].child.set([0], 0);
                 stbl.child[3].child.set([0, 0, 0], 1);
                 stbl.child[3].child.set(convertIntToArray(track.chunkSize, 4), 4);
-                // 実際のオフセットはまだ確定できないからスキップ
+                this.__encodeState.meta.video.offsets.forEach((offset, index)=>{
+                  stbl.child[3].child.set(convertBigIntToArray(BigInt(offset), 8), 8 + index * 8);
+                });
 
-                stbl.child[4].child = new Uint8Array(12 + this.encodedVideoChunks.length * 4);
+                stbl.child[4].child = new Uint8Array(12 + this.__encodeState.meta.video.sizes.length * 4);
                 stbl.child[4].child.set([0], 0);
                 stbl.child[4].child.set([0, 0, 0], 1);
-                stbl.child[4].child.set(convertIntToArray(this.encodedVideoChunks.length, 4), 8);
-                for (let i=0; i < this.encodedVideoChunks.length; i++) {
-                  stbl.child[4].child.set(convertIntToArray(this.encodedVideoChunks[i].byteLength, 4), 12+i*4);
-                }
-
-                let keyChunks = [];
-                this.encodedVideoChunks.forEach((chunk, index)=>{
-                  if (chunk.type == "key") {
-                    keyChunks.push(index+1);
-                  }
+                stbl.child[4].child.set(convertIntToArray(this.__encodeState.meta.video.sizes.length, 4), 8);
+                this.__encodeState.meta.video.sizes.forEach((size, i)=>{
+                  stbl.child[4].child.set(convertIntToArray(size, 4), 12+i*4);
                 });
+
+                let keyChunks = this.__encodeState.meta.video.keys;
                 stbl.child[5].child = new Uint8Array(8 + keyChunks.length * 4);
                 stbl.child[5].child.set([0], 0);
                 stbl.child[5].child.set([0, 0, 0], 1);
@@ -6097,187 +6158,91 @@
                 stbl.child[1].child.set([0], 0);
                 stbl.child[1].child.set([0, 0, 0], 1);
                 stbl.child[1].child.set([0, 0, 0, 1], 4);
-                stbl.child[1].child.set([...convertIntToArray(this.encodedAudioChunks.length, 4), ...convertIntToArray(ENCODE_CONFIG.aacFrameSamples, 4)], 8);
+                stbl.child[1].child.set([...convertIntToArray(this.__encodeState.meta.audio.sizes.length, 4), ...convertIntToArray(ENCODE_CONFIG.aacFrameSamples, 4)], 8);
 
                 let stsc_entries = [];
-                var stsc_chunkIndex = 0;
-                for (let i = 0; i < this.encodedAudioChunks.length; i++) {
-                  if (this.encodedAudioChunks[i].type == "delta") {
-                    stsc_entries.at(-1)[1]++;
-                  } else {
-                    stsc_chunkIndex++;
-                    if (stsc_entries.length > 1 && stsc_entries.at(-1)[1] == stsc_entries.at(-2)[1]) {
-                      stsc_entries.at(-1)[0] = stsc_chunkIndex;
-                      stsc_entries.at(-1)[1] = 1;
-                    } else {
-                      stsc_entries.push([stsc_chunkIndex, 1, 1])
-                    }
+                this.__encodeState.meta.audio.perChunk.forEach((count, index)=>{
+                  if (stsc_entries.length == 0 || stsc_entries.at(-1)[1] != count) {
+                    stsc_entries.push([index + 1, count, 1]);
                   }
-                }
-                if (stsc_entries.length > 1 && stsc_entries.at(-1)[1] == stsc_entries.at(-2)[1]) {
-                  stsc_entries.pop();
-                }
-                console.log(stsc_entries);
-                
+                });
+                                
                 stbl.child[2].child = new Uint8Array(8 + 12*stsc_entries.length);
                 stbl.child[2].child.set([0], 0);
                 stbl.child[2].child.set([0, 0, 0], 1);
                 stbl.child[2].child.set(convertIntToArray(stsc_entries.length, 4), 4);
                 stbl.child[2].child.set(stsc_entries.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
-                track.chunkSize = this.encodedAudioChunks.filter((chunk)=>chunk.type=="key").length;
+                track.chunkSize = this.__encodeState.meta.audio.perChunk.length;
 
                 track.stco = stbl.child[3];
                 stbl.child[3].child = new Uint8Array(8 + track.chunkSize*8);
                 stbl.child[3].child.set([0], 0);
                 stbl.child[3].child.set([0, 0, 0], 1);
                 stbl.child[3].child.set(convertIntToArray(track.chunkSize, 4), 4);
-                // 実際のオフセットはまだ確定できないからスキップ
+                this.__encodeState.meta.audio.offsets.forEach((offset, index)=>{
+                  stbl.child[3].child.set(convertBigIntToArray(BigInt(offset), 8), 8 + index * 8);
+                });
 
-                stbl.child[4].child = new Uint8Array(12 + this.encodedAudioChunks.length * 4);
+                stbl.child[4].child = new Uint8Array(12 + this.__encodeState.meta.audio.sizes.length * 4);
                 stbl.child[4].child.set([0], 0);
                 stbl.child[4].child.set([0, 0, 0], 1);
-                stbl.child[4].child.set(convertIntToArray(this.encodedAudioChunks.length, 4), 8);
-                for (let i=0; i < this.encodedAudioChunks.length; i++) {
-                  stbl.child[4].child.set(convertIntToArray(this.encodedAudioChunks[i].byteLength, 4), 12+i*4);
-                }
+                stbl.child[4].child.set(convertIntToArray(this.__encodeState.meta.audio.sizes.length, 4), 8);
+                this.__encodeState.meta.audio.sizes.forEach((size, i)=>{
+                  stbl.child[4].child.set(convertIntToArray(size, 4), 12+i*4);
+                });
               }
             }
 
-            let metaOffset = outputBoxes.reduce((total, box)=>total+box.getLength(), 0n);
-            let totalChunkSize = this.encodedVideoChunks.reduce((total, chunk)=>total+BigInt(chunk.byteLength), 0n)
-              + this.encodedAudioChunks.reduce((total, chunk)=>total+BigInt(chunk.byteLength), 0n);
-            console.log(totalChunkSize);
-            if (totalChunkSize > 0xffffffffn) {
-              metaOffset += 8n;
+            let state = this.__encodeState;
+            let moov = outputBoxes[0].getBinary();
+            // moov長を8バイト境界に揃え、予約領域の余りをfree boxにできるようにする
+            if (moov.length % 8 != 0) {
+              let padLength = 8 - (moov.length % 8) + 8;
+              let padded = new Uint8Array(moov.length + padLength);
+              padded.set(moov);
+              padded.set(convertIntToArray(padLength, 4), moov.length);
+              padded.set([..."free"].map((ch)=>ch.charCodeAt(0)), moov.length + 4);
+              padded.set(convertIntToArray(padded.length, 4), 0);
+              moov = padded;
             }
-            if (metaOffset + totalChunkSize > 0xffffffffn) {
-              // stco -> co64
-              tracks.forEach((track)=>{
-                track.stco.type = "co64";
-                track.stco.child = new Uint8Array(8 + track.chunkSize*12);
-                track.stco.child.set([0], 0);
-                track.stco.child.set([0, 0, 0], 1);
-                track.stco.child.set(convertIntToArray(track.chunkSize, 4), 4);
-              });
-              var chunkOffset = metaOffset + 16n;
-              tracks.forEach((track)=>{
-                if (track.type == "video") {
-                  var k=0;
-                  for (let i=0; i < this.encodedVideoChunks.length; i++) {
-                    if (this.encodedVideoChunks[i].type == "key") {
-                      track.stco.child.set(convertBigIntToArray(chunkOffset, 8), 8 + k * 12);
-                      track.stco.child.set(convertIntToArray(k+1, 4), 16 + k * 12);
-                      k += 1;
-                    }
-                    chunkOffset += BigInt(this.encodedVideoChunks[i].byteLength);
-                  }
-                } else if (track.type == "audio") {
-                  var k=0;
-                  for (let i=0; i < this.encodedAudioChunks.length; i++) {
-                    if (this.encodedAudioChunks[i].type == "key") {
-                      track.stco.child.set(convertBigIntToArray(chunkOffset, 8), 8 + k * 12);
-                      track.stco.child.set(convertIntToArray(k+1, 4), 16 + k * 12);
-                      k += 1;
-                    }
-                    chunkOffset += BigInt(this.encodedAudioChunks[i].byteLength);
-                  }
-                }
-              });
+            // mdat largesizeをパッチ
+            let mdatHeader = new Uint8Array(16);
+            mdatHeader.set([0, 0, 0, 1], 0);
+            mdatHeader.set([..."mdat"].map((ch)=>ch.charCodeAt(0)), 4);
+            mdatHeader.set(convertBigIntToArray(BigInt(state.mdatBytes + 16), 8), 8);
+            await state.sink.writeAt(state.ftypLength + state.reserve, mdatHeader);
+            if (moov.length <= state.reserve) {
+              await state.sink.writeAt(state.ftypLength, moov);
+              let rest = state.reserve - moov.length;
+              if (rest >= 8) {
+                let freeHeader = new Uint8Array(8);
+                freeHeader.set(convertIntToArray(rest, 4), 0);
+                freeHeader.set([..."free"].map((ch)=>ch.charCodeAt(0)), 4);
+                await state.sink.writeAt(state.ftypLength + moov.length, freeHeader);
+              }
             } else {
-              var chunkOffset = metaOffset;
-              tracks.forEach((track)=>{
-                if (track.type == "video") {
-                  var k=0;
-                  for (let i=0; i < this.encodedVideoChunks.length; i++) {
-                    if (this.encodedVideoChunks[i].type == "key") {
-                      console.log("chunkOffset", chunkOffset);
-                      track.stco.child.set(convertBigIntToArray(chunkOffset, 4), 8 + k * 4);
-                      k += 1;
-                    }
-                    chunkOffset += BigInt(this.encodedVideoChunks[i].byteLength);
-                  }
-                } else if (track.type == "audio") {
-                  var k=0;
-                  for (let i=0; i < this.encodedAudioChunks.length; i++) {
-                    if (this.encodedAudioChunks[i].type == "key") {
-                      console.log("chunkOffset", chunkOffset);
-                      track.stco.child.set(convertBigIntToArray(chunkOffset, 4), 8 + k * 4);
-                      k += 1;
-                    }
-                    chunkOffset += BigInt(this.encodedAudioChunks[i].byteLength);
-                  }
-                }
-              });
-
-              outputBoxes.pop(2);
-
-              let metaBinaries = outputBoxes.map((box)=>box.getBinary());
-
-              let fileStream = await outputVideoFile.createWritable();
-              for (let binary of metaBinaries) {
-                await fileStream.write(binary);
-              }
-
-              var dataHeader;
-              if (totalChunkSize > 0xffffffffn) {
-                dataHeader = new Uint8Array([0, 0, 0, 1, ...[..."mdat"].map((ch)=>ch.charCodeAt(0)), ...convertBigIntToArray(totalChunkSize + 16n, 8)]);
-              } else {
-                dataHeader = new Uint8Array([...convertBigIntToArray(totalChunkSize + 8n, 4), ...[..."mdat"].map((ch)=>ch.charCodeAt(0))]);
-              }
-
-              await fileStream.write(dataHeader);
-
-              for (let chunk of this.encodedVideoChunks) {
-                let buffer = new Uint8Array(chunk.byteLength);
-                chunk.copyTo(buffer);
-                await fileStream.write(buffer);
-                try {
-                  chunk.close();
-                } catch {
-                  ;
-                }
-              }
-
-              for (let chunk of this.encodedAudioChunks) {
-                let buffer = new Uint8Array(chunk.byteLength);
-                chunk.copyTo(buffer);
-                await fileStream.write(buffer);
-                try {
-                  chunk.close();
-                } catch {
-                  ;
-                }
-              }
-
-              try{
-                await fileStream.close();
-              } catch (e) {
-                console.error(e);
-              }
+              // 予約超過: moovを末尾に書く（faststartでなくなるが完成させる）
+              console.warn("moov exceeds reserve:", moov.length, state.reserve);
+              await state.sink.write(moov);
+              await Prompts.showWarn("メタデータが予約領域を超えたため、faststartなしで書き出しました。");
             }
+            await state.sink.close();
           }
 
-          //console.log("nothing...");
           await Prompts.showInfo("動画のエンコードが完了しました。");
 
           if (this.demo) {
-            let blob = new Blob([outputVideoFile.buffer], {type:"video/mp4"});
+            let blob = new Blob([this.__encodeState.sink.buffer], {type:"video/mp4"});
             let url = URL.createObjectURL(blob);
             let video = document.createElement("video");
-            //video.preload = "none";
             video.style.width = "60vw";
             video.style.margin = "1em";
             video.setAttribute("controls", "");
             video.src = url;
-            //setTvideo.load();
             await Prompts.showInfo(video);
             URL.revokeObjectURL(url);
           }
-
-          try {
-            outputVideoFile.close();
-          } catch {}
 
           await this.cleanAfterEncode();
           try {
@@ -6285,11 +6250,13 @@
           } catch {}
         }
         async cleanAfterEncode() {
-          while (this.encodedVideoChunks.length > 0) {
-            this.encodedVideoChunks.pop();
-          }
-          while (this.encodedAudioChunks.length > 0) {
-            this.encodedAudioChunks.pop();
+          let state = this.__encodeState;
+          if (state) {
+            for (let entry of [...state.pendingVideo, ...state.pendingAudio]) {
+              try { entry.chunk.close(); } catch {}
+            }
+            state.pendingVideo = [];
+            state.pendingAudio = [];
           }
         }
       }
