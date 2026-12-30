@@ -1389,7 +1389,16 @@
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 e.target.parentNode.parentNode.close();
-                showSaveFilePicker().then((file)=>main.encode(file));
+                let fileName = e.target.querySelector("input[type=\"text\"]")?.value || "output.mp4";
+                if (main.demo) {
+                  main.encode(null).catch((err)=>console.error(err));
+                } else if (window.showSaveFilePicker) {
+                  showSaveFilePicker({suggestedName: fileName}).then((file)=>main.encode(file)).catch((err)=>{
+                    if (err?.name != "AbortError") { console.error(err); }
+                  });
+                } else {
+                  Prompts.showError("このブラウザでは保存先ピッカーが使えません。");
+                }
               });
             });
           </script>
@@ -5247,6 +5256,79 @@
           }));
           await writable.close()
           await Prompts.showInfo("たぶん作ったぞ");
+        }
+
+        async openEncodeSink(file) {
+          if (this.demo) {
+            // デモ用メモリSink: seekパッチ可能な倍々確保バッファ（O(n^2)連結を避ける）
+            let sink = {
+              capacity: 1 << 20,
+              length: 0,
+              position: 0,
+              data: null,
+              get buffer() {
+                return this.data.slice(0, this.length).buffer;
+              },
+              ensure(end) {
+                if (end <= this.capacity) return;
+                while (this.capacity < end) this.capacity *= 2;
+                let next = new Uint8Array(this.capacity);
+                next.set(this.data.subarray(0, this.length));
+                this.data = next;
+              },
+              async write(bytes) {
+                this.ensure(this.position + bytes.length);
+                this.data.set(bytes, this.position);
+                this.position += bytes.length;
+                this.length = Math.max(this.length, this.position);
+              },
+              async writeAt(position, bytes) {
+                this.ensure(position + bytes.length);
+                this.data.set(bytes, position);
+                this.length = Math.max(this.length, position + bytes.length);
+              },
+              async close() {},
+              async abort() {}
+            };
+            sink.data = new Uint8Array(sink.capacity);
+            return sink;
+          }
+          let stream = await file.createWritable();
+          return {
+            stream,
+            position: 0,
+            async write(bytes) {
+              await stream.write(bytes);
+              this.position += bytes.length;
+            },
+            async writeAt(position, bytes) {
+              await stream.write({type: "write", position, data: bytes});
+              if (stream.seek) {
+                await stream.seek(this.position);
+              }
+            },
+            async close() {
+              await stream.close();
+            },
+            async abort() {
+              try { await stream.abort(); } catch {}
+            }
+          };
+        }
+
+        estimateMoovReserve(state) {
+          let audioSamples = state.audioEnabled ? Math.ceil(state.totalSamples / ENCODE_CONFIG.aacFrameSamples) + ENCODE_CONFIG.primingMarginFrames : 0;
+          let chunksUpper = state.segmentCount * 2 * ENCODE_CONFIG.chunkCountSafetyFactor;
+          let estimate = ENCODE_CONFIG.moovFixedBytes
+            + ENCODE_CONFIG.descriptionMarginBytes * 2
+            + 12 * (state.segmentCount * 2)          // stsc 最悪（区間ごと変化）
+            + 8 * chunksUpper                        // co64
+            + 4 * (state.totalFrames + audioSamples) // stsz
+            + 4 * state.segmentCount * ENCODE_CONFIG.keyframeSafetyFactor // stss
+            + ENCODE_CONFIG.moovExtraMarginBytes;
+          let reserve = Math.ceil(estimate * ENCODE_CONFIG.moovReserveFactor) + ENCODE_CONFIG.moovReservePaddingBytes;
+          reserve = Math.max(reserve, ENCODE_CONFIG.minMoovReserveBytes);
+          return Math.ceil(reserve / 8) * 8;
         }
 
         async encode(file, options={}) {
