@@ -2616,31 +2616,37 @@
           }
         }
 
-        start(when, offset, duration) {
-          console.log("start:", when, offset, duration);
+        start(when=0, offset=0, duration=undefined) {
           this._currentNode = undefined;
-          var timeOffset = 0;
+          let remaining = duration;
+          let timeOffset = 0;
           for (let node of this.sourceNodes) {
-            if (offset < timeOffset + node.buffer.duration) {
-              if (duration - timeOffset < 0) {
-                break;
-              }
+            let bufferDuration = node.buffer.duration;
+            if (remaining != undefined && remaining <= 0) {
+              break;
+            }
+            if (offset < timeOffset + bufferDuration) {
               if (this._currentNode == undefined) {
                 this._currentNode = node;
               }
-              console.log("node.start(", when+timeOffset, Math.max(0, timeOffset + node.buffer.duration - offset), duration-timeOffset, ")")
-              node.start(when+timeOffset, Math.max(0,  offset - timeOffset + node.buffer.duration), duration-timeOffset);
+              let startOffset = Math.max(0, offset - timeOffset);
+              let playDuration = Math.min(bufferDuration - startOffset, remaining == undefined ? bufferDuration - startOffset : remaining);
+              if (playDuration > 0) {
+                node.start(when + Math.max(0, timeOffset - offset), startOffset, playDuration);
+                if (remaining != undefined) {
+                  remaining -= playDuration;
+                }
+              }
             }
-            timeOffset += node.buffer.duration;
+            timeOffset += bufferDuration;
           }
         }
 
-        stop(when) {
-          console.log("stop: ", when);
-          for (let node of this.nodes) {
-            if (offset < timeOffset + node.buffer.duration) {
+        stop(when=0) {
+          for (let node of this.sourceNodes) {
+            try {
               node.stop(when);
-            }
+            } catch {}
           }
         }
       }
