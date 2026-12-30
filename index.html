@@ -4222,6 +4222,9 @@
         pushSrcAt(layer, index, src) {
           layer = Math.floor(layer);
           if (src) {
+            while (this.layers.length <= layer) {
+              this.pushLayer();
+            }
             index = Math.min(Math.floor(index), this.layers[layer].length);
             this.layers[layer].splice(index, 0, src);
             let dummy = this.layers[layer].filter((target, i)=>target!=src||i==index);
@@ -4240,18 +4243,22 @@
                 }
               }
             }
+            if (this.layers.length == 0 || this.layers.at(-1).length > 0) {
+              this.pushLayer();
+            }
           }
-          if (this.layers.length == 0 || this.layers.at(-1).length > 0) {
-            this.layers.push(new LayerObject());
-            let el = document.createElement("li-layer");
-            el.setAttribute("index", this.layers.length - 1);
-            document.querySelector(".layers").appendChild(el);
-            el.addEventListener("volumechange", (e)=>{
-              let index = parseInt(e.target.getAttribute("index"));
-              this._setVolumeOfLayer(index, e.detail);
-            });
-            el.setVolume(this.layers[this.layers.length - 1].volume);
-          }
+        }
+
+        pushLayer() {
+          this.layers.push(new LayerObject());
+          let el = document.createElement("li-layer");
+          el.setAttribute("index", this.layers.length - 1);
+          document.querySelector(".layers").appendChild(el);
+          el.addEventListener("volumechange", (e)=>{
+            let index = parseInt(e.target.getAttribute("index"));
+            this._setVolumeOfLayer(index, e.detail);
+          });
+          el.setVolume(this.layers[this.layers.length - 1].volume);
         }
 
         removeSrcAt(layer, index) {
@@ -4964,8 +4971,10 @@
                   }
                 } else if (objects[index].type == SOURCE_TYPES.EFFECT) {
                   src = new (cls.getClassFromName(objects[index].effectName))();
-                } else {
+                } else if (objects[index].type == SOURCE_TYPES.TEXT) {
                   src = new cls("");
+                } else {
+                  src = new cls();
                 }
                 let optionIndex = 0;
                 for (let option of objects[index].options) {
@@ -4991,6 +5000,9 @@
                 document.querySelector("li-layer[index=\""+layerIndex+"\"]").appendChild(src.sourceElement);
                 progress.value += fileSize;
               }
+              if (objects.length == 0 && this.layers.length <= layerIndex) {
+                this.pushLayer();
+              }
               this.setVolumeOfLayer(layerIndex, volume != undefined ? volume : 1.0);
               layerIndex += 1;
             }
@@ -5001,8 +5013,8 @@
             this.handleTimelineWidth();
             this.handleSeek();
           } catch(e) {
-            await Prompts.showError(e);
             console.error(e);
+            await Prompts.showError(e);
           }
           progress.remove();
           svg.remove();
