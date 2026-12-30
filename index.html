@@ -2108,8 +2108,8 @@
           this.__preview = null;
           this.options = [
             new SourceOption({
-              frames: [0, 1], //表示フレームのどの範囲か
-              span: [0, 1], //もとのソースのフレームのどの範囲か
+              frames: [0, 1000], //表示フレームのどの範囲か
+              span: [0, 1000], //もとのソースのフレームのどの範囲か
               timeScale: 1,
               length: 0,
               effects: []
@@ -2122,10 +2122,11 @@
                 e.target.frames = [e.target.frames[0], e.target.frames[0] + Math.round((e.target.span[1] - e.target.span[0]) * e.target.timeScale)];
               } else if (e.key == "frames") {
                 e.target.timeScale = (e.target.span[1] - e.target.span[0]) / (e.target.frames[1] - e.target.frames[0]);
+                main.replaceSrcById(this.id, this);
               }
             });
           }
-          this.setTitle(this.file.name);
+          this.setTitle(this.file?.name || "UNTITLED");
         }
         setTitle(title) {
           this.__el.setAttribute("name", title.replace(/\s/g, " "));
