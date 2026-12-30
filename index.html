@@ -2949,7 +2949,12 @@
                 for (let entry=0; entry < entrylen; entry++) {
                   let count = array.slice(i+(1+3+4 + index), i+(1+3+4+index+4)).reduce((total, i)=>total*256+i, 0);
                   let offset = array.slice(i+(1+3+4 + index+4), i+(1+3+4+index+8)).reduce((total, i)=>total*256+i, 0);
-                  offset = (offset & 0x8000) == 0 ? offset & 0x7fff : offset - 0x10000;
+                  // ctts version 0 の offset は符号なし32bit、version 1 は符号付き32bit。
+                  // 16bitとして読むと timeScale の大きい素材（例: 1000000）で
+                  // PTS が潰れて、映像が最初の数フレームで止まったように見える。
+                  if (array[i] == 1 && offset >= 0x80000000) {
+                    offset -= 0x100000000;
+                  }
                   track.compositionOffset.push({
                     count: count,
                     offset: offset
@@ -3101,11 +3106,15 @@
                 samplePos[0] -= samplePos[1];
                 let samplelen = 0;
                 for (let index = 0; index < track.timeToSample.length; index++) {
-                  //console.log(track.timeToSample.at(index));
-                  for (let sample = Math.max(samplelen, samplePos[0]); sample < samplePos[0]+samplePos[1]; sample++) {
+                  // sttsエントリの担当範囲 [samplelen, samplelen+count) と
+                  // このchunkのサンプル範囲の交差分だけpushする。
+                  // 範囲外エントリまでpushすると先頭エントリのdurationが
+                  // 全サンプルに使い回される（VFR素材で映像が止まる原因）。
+                  let entryEnd = samplelen + track.timeToSample.at(index).count;
+                  for (let sample = Math.max(samplelen, samplePos[0]); sample < Math.min(entryEnd, samplePos[0]+samplePos[1]); sample++) {
                     durations.push(track.timeToSample.at(index).duration);
                   }
-                  samplelen += track.timeToSample.at(index).count;
+                  samplelen = entryEnd;
                 }
                 //let len = new Uint8Array(this.arrayBuffer.slice(track.chunkOffset[i], track.chunkOffset[i]+4)).reduce((total, i)=>total*256+i, 0);
                 if (i == 0) {console.log(samplePos)}
@@ -3220,11 +3229,15 @@
                 samplePos[0] -= samplePos[1]
                 let samplelen = 0;
                 for (let index = 0; index < track.timeToSample.length; index++) {
-                  //console.log(track.timeToSample.at(index));
-                  for (let sample = Math.max(samplelen, samplePos[0]); sample < samplePos[0]+samplePos[1]; sample++) {
+                  // sttsエントリの担当範囲 [samplelen, samplelen+count) と
+                  // このchunkのサンプル範囲の交差分だけpushする。
+                  // 範囲外エントリまでpushすると先頭エントリのdurationが
+                  // 全サンプルに使い回される（VFR素材で映像が止まる原因）。
+                  let entryEnd = samplelen + track.timeToSample.at(index).count;
+                  for (let sample = Math.max(samplelen, samplePos[0]); sample < Math.min(entryEnd, samplePos[0]+samplePos[1]); sample++) {
                     durations.push(track.timeToSample.at(index).duration);
                   }
-                  samplelen += track.timeToSample.at(index).count;
+                  samplelen = entryEnd;
                 }
                 //let len = new Uint8Array(this.arrayBuffer.slice(track.chunkOffset[i], track.chunkOffset[i]+4)).reduce((total, i)=>total*256+i, 0);
                 if (i == 0) {console.log(samplePos)}
