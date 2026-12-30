@@ -3050,6 +3050,8 @@
         }
         async decodeReady(context) {
           this.decoders = {video: undefined, audio: undefined};
+          this.__audioBuffersPromise = undefined;
+          this.__warnedNoVideoDecoder = false;
           this.frames = {video: []};
           this.audioDatas = [];
           this.decodedFrame = {video: -1, audio: -1};
@@ -3057,10 +3059,16 @@
             if (track.type == "video") {
               try {
                 track.description = track.sampleDescriptions.find((value)=>["mp4v", "avc1", "av01"].includes(value.codec));
-                if (track.description == undefined) { continue; }
+                if (track.description == undefined) {
+                  console.warn("VideoSource: no supported video sample description; this source will be skipped during encode.", this.file?.name, track.sampleDescriptions?.map((value)=>value.codec));
+                  continue;
+                }
                 track.codec = track.description.codec;
                 console.log(track.codec);
-              } catch { continue; }
+              } catch (e) {
+                console.warn("VideoSource: failed to read video sample description; this source will be skipped during encode.", this.file?.name, e);
+                continue;
+              }
               if (["mp4a", "mp4v"].includes(track.codec)) {
                 track.codec = track.codec + ".oo.V";
               } else if (track.codec == "avc1") {
@@ -3163,7 +3171,12 @@
                 config.description = track.description.AVCDecoderConfigurationRecord;
                 config.codec = "avc1."+config.description[1].toString(16).padStart(2, "0")+config.description[2].toString(16).padStart(2, "0")+config.description[3].toString(16).padStart(2, "0")
               }
-              decoder.configure(config);
+              try {
+                decoder.configure(config);
+              } catch (e) {
+                console.warn("VideoSource: VideoDecoder.configure failed; this source will be skipped during encode.", this.file?.name, config, e);
+                continue;
+              }
               this.decoders.video = decoder;
               /* setTimeout(()=>{console.log(this);}, 100);
               for (let chunk of track.chunks) {
@@ -3175,7 +3188,10 @@
                 track.description = track.sampleDescriptions.find((value)=>["mp4a"].includes(value.codec));
                 track.codec = track.description.codec;
                 console.log(track.codec);
-              } catch { continue; }
+              } catch (e) {
+                console.warn("VideoSource: failed to read audio sample description; audio from this source will be dropped.", this.file?.name, e);
+                continue;
+              }
               if (["mp4a"].includes(track.codec)) {
                 track.codec += ".40";
               }
@@ -3264,13 +3280,25 @@
               }
               console.log(config.codec);
               console.log(config, this);
-              decoder.configure(config);
+              try {
+                decoder.configure(config);
+              } catch (e) {
+                console.warn("VideoSource: AudioDecoder.configure failed; audio from this source will be dropped.", this.file?.name, config, e);
+                continue;
+              }
               this.decoders.audio = decoder;
             }
           }
         }
         async getFrame(frame) {
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
+          if (!track || !this.decoders?.video) {
+            if (!this.__warnedNoVideoDecoder) {
+              this.__warnedNoVideoDecoder = true;
+              console.warn("VideoSource.getFrame: no video decoder available; skipping this source.", this.file?.name);
+            }
+            return undefined;
+          }
           if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
             await this.decoders.video.flush();
             this.frames.video.forEach((i)=>i.close());
@@ -3308,6 +3336,9 @@
           this.__audioBuffersPromise = (async ()=>{
             let track = this.tracks.find((track)=>track.type=="sound" && track.description!=undefined);
             if (!track || !this.decoders?.audio) {
+              if (this.hasAudio()) {
+                console.warn("VideoSource.getAudioBuffers: no audio decoder available; audio from this source will be dropped.", this.file?.name);
+              }
               return [];
             }
             this.audioDatas = [];
