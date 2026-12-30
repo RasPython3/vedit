@@ -5463,7 +5463,7 @@
                 //console.timeEnd("paste");
               }
             }
-            let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:(curFrame/this.fps.video)*1000});
+            let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:(curFrame/this.fps.video)*1000000});
             this.generatedVideoFrames.push(result);
             try {
               this.videoEncoder.encode(result);
@@ -5597,7 +5597,7 @@
             outputBoxes[1].child[0].child.set(creationTime, 4);
             outputBoxes[1].child[0].child.set(modificationTime, 8);
             outputBoxes[1].child[0].child.set(convertIntToArray(this.fps.video*1000, 4), 12);
-            outputBoxes[1].child[0].child.set(convertIntToArray(Math.ceil(this.ms*this.fps.video), 4), 16);
+            outputBoxes[1].child[0].child.set(movieDuration, 16);
             outputBoxes[1].child[0].child.set([0, 1, 0, 0], 20);
             outputBoxes[1].child[0].child.set([1, 0], 24);
             // 10 bytes reserved
@@ -5627,8 +5627,8 @@
             for (let track of tracks) {
               trackId += 1;
               let tr = new MP4Box("trak");
-              let trackTimeScale = convertIntToArray((track.type=="video")?(this.fps.video*1000):this.sampleRate, 4);
-              let duration = convertIntToArray(Math.ceil(this.ms*((track.type=="video")?this.fps.video:(this.sampleRate/1000))), 4);
+              let trackTimeScale = convertIntToArray((track.type=="video")?(this.fps.video*1000):1000, 4);
+              let duration = convertIntToArray(Math.ceil(this.ms*((track.type=="video")?this.fps.video:1)), 4);
               outputBoxes[1].child.push(tr);
               tr.child = [
                 new MP4Box("tkhd"),
