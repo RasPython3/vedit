@@ -2088,7 +2088,7 @@
           return false;
         }
         constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
-          options = options
+          options = options;
           super();
           this.id = undefined;
           while (this.id == undefined || srcIds.includes(this.id) || [Infinity, NaN].includes(Math.abs(this.id))) {
