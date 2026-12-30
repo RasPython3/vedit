@@ -5222,8 +5222,8 @@
           if (!state.audioEnabled || segmentIndex >= state.segmentCount) {
             return;
           }
-          let segStartSample = 0;
-          let segEndSample = state.totalSamples;
+          let segStartSample = Math.round(segmentIndex * ENCODE_CONFIG.segmentSeconds * this.sampleRate);
+          let segEndSample = Math.min(state.totalSamples, Math.round((segmentIndex + 1) * ENCODE_CONFIG.segmentSeconds * this.sampleRate));
           if (segEndSample <= segStartSample) {
             return;
           }
@@ -5359,8 +5359,8 @@
             }
             let totalFrames = Math.ceil(this.ms * this.fps.video / 1000);
             let totalSamples = Math.ceil(this.sampleRate * this.ms / 1000);
-            let segmentFrames = totalFrames;
-            let segmentCount = 1;
+            let segmentFrames = Math.max(1, Math.round(ENCODE_CONFIG.segmentSeconds * this.fps.video));
+            let segmentCount = Math.ceil(totalFrames / segmentFrames);
             state = {
               segmentFrames,
               segmentCount,
@@ -5470,10 +5470,12 @@
             mdatHeader.set([0, 0, 0, 1], 0);
             mdatHeader.set([..."mdat"].map((ch)=>ch.charCodeAt(0)), 4);
             await state.sink.write(mdatHeader);
-            await this.renderEncodeAudioSegment(state, 0);
             let curFrame = 0;
           while (this.ms > curFrame * 1000 / this.fps.video) {
             progress.value = curFrame * 1000 / this.fps.video;
+            if (curFrame % state.segmentFrames == 0) {
+              await this.renderEncodeAudioSegment(state, curFrame / state.segmentFrames);
+            }
             await new Promise((resolve, reject)=>{setTimeout(resolve, 0)}); // to make time for other tasks to process
             let monitor = new Uint32Array(this.size.width * this.size.height);
             for (let index = 0; index < timings.length; index++) {
