@@ -5563,16 +5563,8 @@
               height: this.size.height,
               bitrateMode: "quantizer",
               framerate: this.fps.video,
-              hardwareAcceleration: "prefer-hardware",
-              latencyMode: "quality"
+              hardwareAcceleration: "prefer-hardware"
             };
-            if (VideoEncoder.isConfigSupported) {
-              let supported = await VideoEncoder.isConfigSupported(videoConfig);
-              if (!supported.supported) {
-                throw new Error("この解像度・フレームレートでは映像エンコーダが使えません。");
-              }
-              videoConfig = supported.config;
-            }
             this.videoEncoder.configure(videoConfig);
             this.audioEncoder = new AudioEncoder({
               output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
