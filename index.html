@@ -2991,7 +2991,7 @@
                 let samplelen = 0;
                 for (let index = 0; index < track.timeToSample.length; index++) {
                   //console.log(track.timeToSample.at(index));
-                  for (let sample = Math.max(samplelen, samplePos[0]); sample < samplePos[0]+samplePos[1]; sample++) {
+                  for (let sample = Math.max(samplelen, samplePos[0]); sample < samplePos[0]+samplePos[1] && sample < samplelen + track.timeToSample.at(index).count; sample++) {
                     durations.push(track.timeToSample.at(index).duration);
                   }
                   samplelen += track.timeToSample.at(index).count;
