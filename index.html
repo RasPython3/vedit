@@ -2846,7 +2846,7 @@
                 for (let entry=0; entry < entrylen; entry++) {
                   let count = array.slice(i+(1+3+4 + index), i+(1+3+4+index+4)).reduce((total, i)=>total*256+i, 0);
                   let offset = array.slice(i+(1+3+4 + index+4), i+(1+3+4+index+8)).reduce((total, i)=>total*256+i, 0);
-                  offset = (offset & 0x8000) == 0 ? offset & 0x7fff : offset - 0x10000;
+                  offset = (offset & 0x80000000) == 0 ? offset & 0x7fffffff : offset - 0x100000000;
                   track.compositionOffset.push({
                     count: count,
                     offset: offset
