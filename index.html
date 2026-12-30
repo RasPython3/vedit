@@ -3341,6 +3341,7 @@
                 }
                 this.__svg.setAttribute(option.groups.key, option.groups.value||"");
               }
+              this.__svg.setAttribute("preserveAspectRatio", "none");
               this.__svg.innerHTML = m.groups.innerHTML;
               let __preview_style = this.__preview.getAttribute("style") || "";
               this.__preview.remove();
