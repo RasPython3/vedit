@@ -5785,11 +5785,23 @@
                   }
                 }
 
-                stbl.child[1].child = new Uint8Array(16);
+                // prepare stts
+                let timeToSampleTable = this.encodedVideoChunks.reduce((result, chunk, index)=>{
+                  let entry = result.length > 0 ? result.at(-1) : null;
+                  let dur = Math.round((chunk.duration || (index + 1 < this.encodedVideoChunks.length ? this.encodedVideoChunks[index+1].timestamp - chunk.timestamp : this.ms * 1000 - chunk.timestamp)) * this.fps.video / 1000); 
+                  if (entry != null && entry[1] == dur) {
+                    entry[0]++;
+                  } else {
+                    result.push([1, dur]);
+                  }
+                  return result;
+                }, []);
+
+                stbl.child[1].child = new Uint8Array(8 + timeToSampleTable.length * 8);
                 stbl.child[1].child.set([0], 0);
                 stbl.child[1].child.set([0, 0, 0], 1);
-                stbl.child[1].child.set([0, 0, 0, 1], 4);
-                stbl.child[1].child.set([...convertIntToArray(this.encodedVideoChunks.length, 4), ...convertIntToArray(1000, 4)], 8);
+                stbl.child[1].child.set(convertIntToArray(timeToSampleTable.length, 4), 4);
+                stbl.child[1].child.set(timeToSampleTable.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
                 let stsc_entries = [];
                 var stsc_chunkIndex = 0;
@@ -5911,11 +5923,23 @@
                   ]
                 ]);
 
-                stbl.child[1].child = new Uint8Array(16);
+                // prepare stts
+                let timeToSampleTable = this.encodedAudioChunks.reduce((result, chunk, index)=>{
+                  let entry = result.length > 0 ? result.at(-1) : null;
+                  let dur = Math.round((chunk.duration || (index + 1 < this.encodedAudioChunks.length ? this.encodedAudioChunks[index+1].timestamp - chunk.timestamp : this.ms * 1000 - chunk.timestamp)) / 1000); 
+                  if (entry != null && entry[1] == dur) {
+                    entry[0]++;
+                  } else {
+                    result.push([1, dur]);
+                  }
+                  return result;
+                }, []);
+
+                stbl.child[1].child = new Uint8Array(8 + timeToSampleTable.length * 8);
                 stbl.child[1].child.set([0], 0);
                 stbl.child[1].child.set([0, 0, 0], 1);
-                stbl.child[1].child.set([0, 0, 0, 1], 4);
-                stbl.child[1].child.set([...convertIntToArray(this.encodedAudioChunks.length, 4), ...convertIntToArray(1000, 4)], 8);
+                stbl.child[1].child.set(convertIntToArray(timeToSampleTable.length, 4), 4);
+                stbl.child[1].child.set(timeToSampleTable.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
                 let stsc_entries = [];
                 var stsc_chunkIndex = 0;
