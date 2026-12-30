@@ -2526,7 +2526,7 @@
             throw "unexpected child type: " + this.child;
           }
           size += 8n;
-          if (size > 0xffffffffffn) {
+          if (size > 0xffffffffn) {
             size += 8n;
           }
           return size;
@@ -2545,19 +2545,10 @@
             throw "unexpected child type: "+this.child;
           }
           size = BigInt(binValue.length) + 8n;
-          if (size > 0xffffffff) {
+          if (size > 0xffffffffn) {
+            result = new Uint8Array(Number(size + 8n));
             result.set([0, 0, 0, 1], 0);
-            result = new Uint8Array(parseInt(size + 8n));
-            result.set([
-              size >> 256n,
-              (size & 0xff000000000000n) >> 128n,
-              (size & 0xff0000000000n) >> 64n,
-              (size & 0xff00000000n) >> 32n,
-              (size & 0xff000000n) >> 24n,
-              (size & 0xff0000n) >> 16n,
-              (size & 0xff00n) >> 8n,
-              size & 0xffn
-            ].map((i)=>parseInt(i)), 8);
+            result.set(convertBigIntToArray(size + 8n, 8), 8);
             result.set(binValue, 16);
           } else {
             result = new Uint8Array(parseInt(size));
@@ -5307,10 +5298,10 @@
           this.audioEncoderMetadata = {};
           this.ms = Math.max(...this.layers.map((layer)=>Math.max(...layer.map((src)=>src.options.at(-1).frames[1])))) / this.fps.video;
           if (this.demo) {
-            if (this.ms > 10000) {
-              await Prompts.Error("デモ版のため、動画の長さを10秒に切り詰めます。");
+            if (this.ms > ENCODE_CONFIG.demoMaxMs) {
+              await Prompts.showWarn("デモ版のため、動画の長さを10秒に切り詰めます。");
             }
-            this.ms = Math.min(10000, this.ms);
+            this.ms = Math.min(ENCODE_CONFIG.demoMaxMs, this.ms);
           }
           this.generatedVideoFrames = [];
           this.encodedVideoChunks = [];
@@ -5698,13 +5689,9 @@
                 //console.timeEnd("paste");
               }
             }
-            let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:(curFrame/this.fps.video)*1000000});
+            let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:Math.round(curFrame * 1000000 / this.fps.video)});
             this.generatedVideoFrames.push(result);
-            try {
-              this.videoEncoder.encode(result);
-            } catch(e) {
-              console.error(e);
-            }
+            this.videoEncoder.encode(result);
             curFrame += 1;
           }
 
@@ -5773,16 +5760,7 @@
 
         handleEncodedAudioChunk(chunk, metadata) {
           this.encodedAudioChunks.push(chunk);
-          console.log("metadata: ", metadata);
           this.audioEncoderMetadata = {...this.audioEncoderMetadata, ...metadata};
-
-          if (chunk.type == "key") {
-            for (let i = this.generatedVideoFrames.length - 1; i > 0; i--) {
-              if (this.generatedVideoFrames[i].timestamp < chunk.timestamp) {
-                this.generatedVideoFrames.splice(i, 1)[0].close();
-              }
-            }
-          }
         }
 
         async generateOutputVideo(file) {
@@ -6158,23 +6136,12 @@
                   ]
                 ]);
 
-                // prepare stts
-                let timeToSampleTable = this.encodedAudioChunks.reduce((result, chunk, index)=>{
-                  let entry = result.length > 0 ? result.at(-1) : null;
-                  let dur = Math.round((chunk.duration || (index + 1 < this.encodedAudioChunks.length ? this.encodedAudioChunks[index+1].timestamp - chunk.timestamp : this.ms * 1000 - chunk.timestamp)) / 1000); 
-                  if (entry != null && entry[1] == dur) {
-                    entry[0]++;
-                  } else {
-                    result.push([1, dur]);
-                  }
-                  return result;
-                }, []);
 
-                stbl.child[1].child = new Uint8Array(8 + timeToSampleTable.length * 8);
+                stbl.child[1].child = new Uint8Array(16);
                 stbl.child[1].child.set([0], 0);
                 stbl.child[1].child.set([0, 0, 0], 1);
-                stbl.child[1].child.set(convertIntToArray(timeToSampleTable.length, 4), 4);
-                stbl.child[1].child.set(timeToSampleTable.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
+                stbl.child[1].child.set([0, 0, 0, 1], 4);
+                stbl.child[1].child.set([...convertIntToArray(this.encodedAudioChunks.length, 4), ...convertIntToArray(ENCODE_CONFIG.aacFrameSamples, 4)], 8);
 
                 let stsc_entries = [];
                 var stsc_chunkIndex = 0;
