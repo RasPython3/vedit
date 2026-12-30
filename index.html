@@ -5294,61 +5294,61 @@
                   let scaleWidth = displayWidth / data.displayWidth;
                   let scaleHeight = displayHeight / data.displayHeight;
                   if (scaleWidth  != 1 || scaleHeight != 1) {
-                    temp = new Uint32Array([...(function*(w,h,oldW,oldH){
-                      for(let y=0; y < h; y++) {
-                        for(let x=0; x < w; x++) {
-                          let srcX = Math.floor(x / scaleWidth);
-                          let srcY = Math.floor(y / scaleHeight);
-                          let deltaX = x / scaleWidth - srcX;
-                          let deltaY = y / scaleHeight - srcY;
-                          if (deltaX == 0 && deltaY == 0) {
-                            yield temp[srcX + srcY * oldW];
-                            continue;
-                          } else {
-                            var red = 0;
-                            var green = 0;
-                            var blue = 0;
-                            var alpha = 255;
-                            if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < oldW && srcY-deltaY < oldH) {
-                              let percentage = (1 - deltaX) * (1 - deltaY);
-                              let value = temp[srcX + srcY * oldW];
-                              red += (value & 0xff) * percentage;
-                              green += ((value & 0xff00) >>> 8) * percentage;
-                              blue += ((value & 0xff0000) >>> 16) * percentage;
-                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                            }
-                            if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < oldW && srcY-deltaY < oldH) {
-                              let percentage = deltaX * (1 - deltaY);
-                              let value = temp[srcX+1 + srcY * oldW];
-                              red += (value & 0xff) * percentage;
-                              green += ((value & 0xff00) >>> 8) * percentage;
-                              blue += ((value & 0xff0000) >>> 16) * percentage;
-                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                            }
-                            if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < oldW && srcY-deltaY+1 < oldH) {
-                              let percentage = (1 - deltaX) * deltaY;
-                              let value = temp[srcX + (srcY+1) * oldW];
-                              red += (value & 0xff) * percentage;
-                              green += ((value & 0xff00) >>> 8) * percentage;
-                              blue += ((value & 0xff0000) >>> 16) * percentage;
-                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                            }
-                            if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < oldW && srcY-deltaY+1 < oldH) {
-                              let percentage = deltaX * deltaY;
-                              let value = temp[srcX+1 + (srcY+1) * oldW];
-                              red += (value & 0xff) * percentage;
-                              green += ((value & 0xff00) >>> 8) * percentage;
-                              blue += ((value & 0xff0000) >>> 16) * percentage;
-                              alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
-                            }
-                            yield ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
+                    let scaled = new Uint32Array(displayWidth * displayHeight);
+                    for(let y=0; y < displayHeight; y++) {
+                      for(let x=0; x < displayWidth; x++) {
+                        let srcX = Math.floor(x / scaleWidth);
+                        let srcY = Math.floor(y / scaleHeight);
+                        let deltaX = x / scaleWidth - srcX;
+                        let deltaY = y / scaleHeight - srcY;
+                        if (deltaX == 0 && deltaY == 0) {
+                          scaled[x + y * displayWidth] = temp[srcX + srcY * data.displayWidth];
+                          continue;
+                        } else {
+                          var red = 0;
+                          var green = 0;
+                          var blue = 0;
+                          var alpha = 255;
+                          if (srcX-deltaX > -1 && srcY-deltaY > -1 && srcX-deltaX < data.displayWidth && srcY-deltaY < data.displayHeight) {
+                            let percentage = (1 - deltaX) * (1 - deltaY);
+                            let value = temp[srcX + srcY * data.displayWidth];
+                            red += (value & 0xff) * percentage;
+                            green += ((value & 0xff00) >>> 8) * percentage;
+                            blue += ((value & 0xff0000) >>> 16) * percentage;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                          }
+                          if (srcX-deltaX+1 > -1 && srcY-deltaY > -1 && srcX-deltaX+1 < data.displayWidth && srcY-deltaY < data.displayHeight) {
+                            let percentage = deltaX * (1 - deltaY);
+                            let value = temp[srcX+1 + srcY * data.displayWidth];
+                            red += (value & 0xff) * percentage;
+                            green += ((value & 0xff00) >>> 8) * percentage;
+                            blue += ((value & 0xff0000) >>> 16) * percentage;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                          }
+                          if (srcX-deltaX > -1 && srcY-deltaY+1 > -1 && srcX-deltaX < data.displayWidth && srcY-deltaY+1 < data.displayHeight) {
+                            let percentage = (1 - deltaX) * deltaY;
+                            let value = temp[srcX + (srcY+1) * data.displayWidth];
+                            red += (value & 0xff) * percentage;
+                            green += ((value & 0xff00) >>> 8) * percentage;
+                            blue += ((value & 0xff0000) >>> 16) * percentage;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                          }
+                          if (srcX-deltaX+1 > -1 && srcY-deltaY+1 > -1 && srcX-deltaX+1 < data.displayWidth && srcY-deltaY+1 < data.displayHeight) {
+                            let percentage = deltaX * deltaY;
+                            let value = temp[srcX+1 + (srcY+1) * data.displayWidth];
+                            red += (value & 0xff) * percentage;
+                            green += ((value & 0xff00) >>> 8) * percentage;
+                            blue += ((value & 0xff0000) >>> 16) * percentage;
+                            alpha -= (255 - ((value & 0xff000000) >>> 24)) * percentage;
+                          }
+                          scaled[x + y * displayWidth] = ((Math.min(Math.max(0, Math.round(alpha)), 255) << 24)
                           | (Math.min(Math.max(0, Math.round(blue)), 255) << 16)
                           | (Math.min(Math.max(0, Math.round(green)), 255) << 8)
                           | Math.min(Math.max(0, Math.round(red)), 255)) >>> 0;
-                          }
                         }
                       }
-                    })(displayWidth, displayHeight, data.displayWidth, data.displayHeight)]);
+                    }
+                    temp = scaled;
                   }
                   data.close();
                   //console.timeEnd("scale");
