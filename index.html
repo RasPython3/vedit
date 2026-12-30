@@ -5474,7 +5474,7 @@
             state.nextSegment += 1;
             let progress = document.querySelector("pop-up#encoding progress");
             if (progress) {
-              progress.value = state.nextSegment;
+              progress.value = Math.max(progress.value, Math.min(state.totalFrames, state.nextSegment * state.segmentFrames));
             }
             this.checkEncodeState(state);
           }
@@ -5547,7 +5547,7 @@
             }
             let progress = popup.querySelector("progress");
             progress.value = 0;
-            progress.setAttribute("max", segmentCount);
+            progress.setAttribute("max", totalFrames);
             this.generatedVideoFrames = [];
             let onEncoderError = (e)=>{
               console.error(e);
@@ -5555,7 +5555,7 @@
             };
             this.videoEncoder = new VideoEncoder({
               output: (chunk, metadata)=>this.handleEncodedVideoChunk(chunk, metadata),
-              error: onEncoderError
+              error: console.error
             });
             let videoConfig = {
               codec: ENCODE_CONFIG.videoCodec,
@@ -5563,16 +5563,8 @@
               height: this.size.height,
               bitrateMode: "quantizer",
               framerate: this.fps.video,
-              hardwareAcceleration: "prefer-hardware",
-              latencyMode: "quality"
+              hardwareAcceleration: "prefer-hardware"
             };
-            if (VideoEncoder.isConfigSupported) {
-              let supported = await VideoEncoder.isConfigSupported(videoConfig);
-              if (!supported.supported) {
-                throw new Error("この解像度・フレームレートでは映像エンコーダが使えません。");
-              }
-              videoConfig = supported.config;
-            }
             this.videoEncoder.configure(videoConfig);
             this.audioEncoder = new AudioEncoder({
               output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
@@ -5631,6 +5623,7 @@
             await state.sink.write(mdatHeader);
             let curFrame = 0;
           while (this.ms > curFrame * 1000 / this.fps.video) {
+            progress.value = curFrame;
             this.checkEncodeState(state);
             if (curFrame % state.segmentFrames == 0) {
               await this.renderEncodeAudioSegment(state, curFrame / state.segmentFrames);
@@ -5908,7 +5901,11 @@
             }
             let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:Math.round(curFrame * 1000000 / this.fps.video)});
             this.generatedVideoFrames.push(result);
-            this.videoEncoder.encode(result, {keyFrame: curFrame % state.segmentFrames == 0});
+            try {
+              this.videoEncoder.encode(result, {keyFrame: curFrame % state.segmentFrames == 0});
+            } catch(e) {
+              console.error(e);
+            }
             curFrame += 1;
             if (curFrame % state.segmentFrames == 0 || curFrame >= state.totalFrames) {
               await this.writeReadyEncodeSegments(state, Math.floor((curFrame - 1) / state.segmentFrames));
@@ -5919,7 +5916,11 @@
             }
           }
             this.checkEncodeState(state);
-            await this.videoEncoder.flush();
+            try {
+              await this.videoEncoder.flush();
+            } catch(e) {
+              console.error(e);
+            }
             try { this.videoEncoder.close(); } catch {}
             while (this.generatedVideoFrames.length > 0) {
               this.generatedVideoFrames.pop().close();
