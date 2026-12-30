@@ -1389,7 +1389,11 @@
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 e.target.parentNode.parentNode.close();
-                showSaveFilePicker().then((file)=>main.encode(file));
+                if (!main.encode) {
+                  showSaveFilePicker().then((file)=>main.encode(file));
+                } else {
+                  main.encode(null);
+                }
               });
             });
           </script>
