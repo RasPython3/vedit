@@ -4603,7 +4603,7 @@
           }
           let timings = [];
           let prevFrame = 0;
-          let playingFrame = start!=undefined?start-1:parseInt(document.querySelector(".layers > input[name=\"time\"]").value);
+          let playingFrame = start!=undefined?start-1:Math.round(parseFloat(document.querySelector(".layers > input[name=\"time\"]").value));
           let layerIndex = 0;
           for (let layer of this.layers) {
             let timing = [];
@@ -4654,52 +4654,52 @@
           }
           console.log(timings);
           let lastFrame = end!=undefined?end:Math.max(0, ...timings.map((timing)=>Math.max(0, ...timing.map((i)=>i[1]))));
-          if (lastFrame < playingFrame) {
+          if (lastFrame <= playingFrame) {
             playingFrame = 0;
           }
           console.log(lastFrame)
           let playingId = [];
-          let startTime = Date.now() - (playingFrame / this.fps.video);
-          let interval = setInterval(async ()=>{
-            let curTime = Date.now();
+          let startTime = performance.now() - (playingFrame / this.fps.video);
+          let callback = async (timestamp)=>{
+            let curTime = timestamp;
             let curFrame = Math.round((curTime - startTime) * this.fps.video); // fps * ms
-            //console.log([playingFrame, curFrame]);
-            for (let timing of timings) {
-              timing.filter((i)=>playingId.includes(i[3].id)&&i[1]<curFrame).forEach(async (i)=>{
-                console.log("end  :", playingFrame+" - "+curFrame, i);
-                await i[2].end(i[3]);
-                playingId.slice(playingId.findIndex((id)=>id==i[3].id), 1);
-              });
-              timing.filter((i)=>i[0]<=curFrame&&curFrame<i[1]).forEach(async (i)=>{
-                if (!playingId.includes(i[3].id)) {
-                  console.log("start  :", playingFrame+" - "+curFrame, i);
-                  await i[2].start(i[3], curFrame-i[0]);
-                  playingId.push(i[3].id);
-                }
-                i[3].options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame-i[0])/(i[1]-i[0]);option[key]=option.__option[key];}}));
-              });
-            }
-            if (this.playing) {
+            if (curFrame != prevFrame) {
+              for (let timing of timings) {
+                timing.forEach(async (i)=>{
+                  if (playingId.includes(i[3].id) && i[1] < curFrame) {
+                    console.log("end  :", playingFrame+" - "+curFrame, i);
+                    await i[2].end(i[3]);
+                    playingId.slice(playingId.findIndex((id)=>id==i[3].id), 1);
+                  }
+                  if (i[0] <= curFrame && curFrame < i[1]) {
+                    if (!playingId.includes(i[3].id)) {
+                      console.log("start  :", playingFrame+" - "+curFrame, i);
+                      await i[2].start(i[3], curFrame-i[0]);
+                      playingId.push(i[3].id);
+                    }
+                    i[3].options.forEach((option)=>Object.keys(option.__option).forEach((key)=>{if(OptionValue.prototype.isPrototypeOf(option.__option[key])){option.__option[key].time = (curFrame-i[0])/(i[1]-i[0]);option[key]=option.__option[key];}}));
+                  }
+                });              
+              }
               document.querySelector(".layers > input[name=\"time\"]").value = curFrame;
             }
+            prevFrame = playingFrame;
+            playingFrame = curFrame;
             if (curFrame > lastFrame || !this.playing) {
               if (this.playing) {
                 document.querySelector(".layers > input[name=\"time\"]").value = Math.min(lastFrame+1, curFrame);
               }
-              try {
-                clearInterval(interval);
-              } catch {}
               for (let timing of timings) {
-                await Promise.all(timing.filter((i)=>i[0]<=curFrame&&i[1]>=curFrame).map((i)=>i[2].pause(i[3])));
+                await Promise.all(timing.filter((i)=>i[0]<=curFrame&&i[1]>=prevFrame).map((i)=>i[2].pause(i[3])));
               }
               this.playing = false;
               this.dispatchEvent(new Event("play-stop"));
               return;
             }
-            prevFrame = playingFrame;
-            playingFrame = curFrame;
-          }, 10);
-          startTime = Date.now() - (playingFrame / this.fps.video);
+            let finishTime = performance.now();
+            setTimeout(()=>window.requestAnimationFrame(callback), Math.max(0, (1000 / this.fps.video) - (finishTime - curTime)));
+          };
+          window.requestAnimationFrame(callback);
         }
 
         async stopPreview() {
