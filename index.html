@@ -3173,6 +3173,9 @@
           }
         }
         async getFrame(frame) {
+          if (!this.decoders.video) {
+            throw new Error("映像デコーダが使えません: " + this.file.name);
+          }
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
           if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
             await this.decoders.video.flush();
