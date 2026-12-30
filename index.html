@@ -3732,6 +3732,20 @@
           effectType.addEventListener("change", (e)=>{this.options[0].effectType = e.target.value;});
           effectRange.addEventListener("change", (e)=>{this.options[0].effectRange = e.target.value;});
 
+          this.options[0].addEventListener("change", (e)=>{
+            if (e.key == "effectName") {
+              if (e.value == this._effectName) {
+                effectName.value = e.value;
+              }
+            } else if (e.key == "effectType") {
+              if (["whole", "separately"].includes(e.value)) {
+                effectType.value = e.value;
+              }
+            } else if (e.key == "effectRange") {
+              effectRange.value = e.value;
+            }
+          });
+
           this.options[0].redraw();
         }
         async playPreview() {
