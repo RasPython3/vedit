@@ -3676,7 +3676,9 @@
             newEffect.options[0].effectType = this.options[0].effectType;
             newEffect.options[0].effectRange = this.options[0].effectRange;
             main.replaceSrcById(this.id, newEffect);
+            return true;
           }
+          return false;
         }
         setupDetail() {
           super.setupDetail();
