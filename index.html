@@ -3257,10 +3257,14 @@
         constructor(file, path, audioBuffer, format="wav") {
           super(file, path, format, SOURCE_TYPES.AUDIO);
           this.audioBuffer = audioBuffer;
-          this.options[0].span = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
+          if (audioBuffer) {
+            this.options[0].span = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
+          }
           this.__preview = document.createElement("audio");
           if (!main.demo) {
-            this.__preview.src = URL.createObjectURL(file);
+            if (file) {
+              this.__preview.src = URL.createObjectURL(file);
+            }
           } else {
             this.__preview.src = new URL(path, main.dir);
           }
