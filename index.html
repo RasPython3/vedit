@@ -5026,7 +5026,10 @@
               req.setRequestHeader("Cache-Control", "no-cache");
               req.setRequestHeader("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
             }
-            // 素材本体は no-cache を付けない。低速回線ではHTTPキャッシュが効く方が速い。
+            // 素材本体は no-cache を付けない。低速回線ではHTTPキャッシュが効く方が速く、
+            // 再検証に失敗して読めなくなるより古いキャッシュでも読める方がよい。
+            // 素材を差し替える場合はファイル名を変えること（古い素材と新しい
+            // meta.json の組み合わせを防ぐため）。
             armStallTimer();
             req.send();
           });
