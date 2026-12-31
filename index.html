@@ -3821,14 +3821,14 @@
           };
           fontFamily.addEventListener("focus", loadLocalFonts);
           fontFamily.addEventListener("click", loadLocalFonts);
-          fontFamily.addEventListener("change", (e)=>{this.options[0].fontFamily = e.target.value;});
-          size.begin.addEventListener("change", (e)=>{this.options[0].fontSize.begin = e.target.value;});
-          size.end.addEventListener("change", (e)=>{this.options[0].fontSize.end = e.target.value;});
+          fontFamily.addEventListener("input", (e)=>{this.options[0].fontFamily = e.target.value;});
+          size.begin.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontSize.begin = e.target.value;}});
+          size.end.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontSize.end = e.target.value;}});
           //fontStyle.addEventListener("change", (e)=>{this.options[0].fontStyle = e.target.value;});
-          weight.addEventListener("change", (e)=>{this.options[0].fontWeight = e.target.value;});
-          lineSpacing.addEventListener("change", (e)=>{this.options[0].lineSpacing = parseFloat(e.target.value);});
-          color.begin.addEventListener("change", (e)=>{[this.options[0].colorR.begin, this.options[0].colorG.begin, this.options[0].colorB.begin] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
-          color.end.addEventListener("change", (e)=>{[this.options[0].colorR.end, this.options[0].colorG.end, this.options[0].colorB.end] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
+          weight.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontWeight = e.target.value;}});
+          lineSpacing.addEventListener("input", (e)=>{let value = parseFloat(e.target.value); if (isFinite(value)) {this.options[0].lineSpacing = value;}});
+          color.begin.addEventListener("input", (e)=>{[this.options[0].colorR.begin, this.options[0].colorG.begin, this.options[0].colorB.begin] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
+          color.end.addEventListener("input", (e)=>{[this.options[0].colorR.end, this.options[0].colorG.end, this.options[0].colorB.end] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
 
           this.options[0].addEventListener("change", (e)=>{
             /* text: text,
@@ -3850,7 +3850,8 @@
                 el.innerText = e.value;
                 fontFamily.appendChild(el);
               }
-              fontFamily.value = this.__preview.style.fontFamily = e.value;
+              fontFamily.value = e.value;
+              this.__preview.style.fontFamily = e.value;
               this.calcAll();
             } else if (e.key == "fontSize") {
               size.begin.value = e.value.begin;
