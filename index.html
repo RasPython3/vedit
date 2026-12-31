@@ -5770,8 +5770,11 @@
             if (audioConfig.supported) {
               this.audioEncoder.configure(audioConfig.config);
               state.audioEnabled = true;
-            } else if (this.layers.flat().some((src)=>src.hasAudio())) {
-              throw new Error("この環境では音声エンコーダ（AAC）が使えません。");
+            } else {
+              this.encoderOptions.codecs.audio = undefined;
+              if (this.layers.flat().some((src)=>src.hasAudio())) {
+                throw new Error("この環境では音声エンコーダ（AAC）が使えません。");
+              }
             }
             // decodeReady完了後に音声バッファを準備する（並行実行すると
             // デコーダ未生成のまま空バッファがキャッシュされる）
@@ -6271,8 +6274,11 @@
             outputBoxes[0].child[0].child.set([0, 0, 0, 0], 92);
             outputBoxes[0].child[0].child.set([0, 0, 0, 0], 96); //next track id
 
-            let tracks = [{type: "video"}];
-            if (this.__encodeState.audioEnabled) {
+            let tracks = [];
+            if (this.encoderOptions.codecs.video) {
+              tracks.push({type: "video"});
+            }
+            if (this.encoderOptions.codecs.audio) {
               tracks.push({type: "audio"});
             }
 
