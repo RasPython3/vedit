@@ -5627,6 +5627,11 @@
           let popup = document.querySelector("pop-up#encoding");
           let state = null;
           try {
+            popup.querySelectorAll("svg g.src").forEach((g)=>{
+              g.setAttribute("class", "src");
+              g.style.display = "none";
+            });
+            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
             popup.activate();
             this.encoderOptions = {
               format: options.format || "mp4",
@@ -5782,6 +5787,39 @@
             mdatHeader.set([..."mdat"].map((ch)=>ch.charCodeAt(0)), 4);
             await state.sink.write(mdatHeader);
             let curFrame = 0;
+            // animation start
+            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
+              popup.querySelectorAll("svg g.src").forEach((g)=>{
+                g.style.display = "";
+              });
+              popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "";
+            }, {once: true});
+
+            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = ()=>{
+              if (this.ms >= curFrame * 1000 / this.fps.video) {
+                let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))([...handlingSources.values()]);
+                popup.querySelectorAll("svg g.src").forEach((g)=>{
+                  let srctype = srctypes.pop();
+                  if (srctype == SOURCE_TYPES.VIDEO) {
+                    g.setAttribute("class", "src video");
+                  } else if (srctype == SOURCE_TYPES.AUDIO) {
+                    g.setAttribute("class", "src audio");
+                  } else if (srctype == SOURCE_TYPES.IMAGE) {
+                    g.setAttribute("class", "src image");
+                  } else if (srctype == SOURCE_TYPES.TEXT) {
+                    g.setAttribute("class", "src text");
+                  } else if (srctype == SOURCE_TYPES.SHAPE) {
+                    g.setAttribute("class", "src shape");
+                  } else if (srctype == SOURCE_TYPES.EFFECT) {
+                    g.setAttribute("class", "src effect");
+                  } else if (srctype == SOURCE_TYPES.UNKNOWN) {
+                    g.setAttribute("class", "src unknown");
+                  } else {
+                    g.setAttribute("class", "src");
+                  }
+                });
+              }
+            }
           while (this.ms > curFrame * 1000 / this.fps.video) {
             progress.value = curFrame;
             this.checkEncodeState(state);
@@ -6096,6 +6134,13 @@
             state.flushed = true;
             await this.writeReadyEncodeSegments(state, state.segmentCount);
             this.checkEncodeState(state);
+            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
+              popup.querySelectorAll("svg g.src").forEach((g)=>{
+                g.style.display = "none";
+              });
+              popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
+              popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
+            }, {once: true});
             await this.generateOutputVideo(file);
           } catch (e) {
             console.error(e);
