@@ -5043,10 +5043,8 @@
               return await this.fetchDemoResourceOnce(url, name, options);
             } catch (e) {
               if (!e.retryable || attempt >= DEMO_LOAD_CONFIG.maxAttempts) {
-                let error = new Error(e.message + "（" + attempt + "回試行）\n"
+                throw new Error(e.message + "（" + attempt + "回試行）\n"
                   + "回線状況を確認して、もう一度読み込んでください。");
-                error.demoLoadError = true;
-                throw error;
               }
               console.warn(e.message + "、" + delay + "ms後にリトライします ("
                 + attempt + "/" + DEMO_LOAD_CONFIG.maxAttempts + ")");
@@ -5106,8 +5104,6 @@
             } catch (e) {
               if (!this.demo) {
                 throw "meta.jsonが破損しているか、veditのものではありません。";
-              } else if (e?.demoLoadError) {
-                throw e; // 取得失敗の詳細（ファイル名・試行回数）をそのまま出す
               } else {
                 throw "何らかの問題が発生し、meta.jsonを読み込めませんでした。";
               }
