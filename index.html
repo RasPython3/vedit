@@ -5525,6 +5525,9 @@
           }
           state.lastAudioData = audioData;
           this.audioEncoder.encode(audioData);
+          while (this.audioEncoder.encodeQueueSize > ENCODE_CONFIG.maxAudioEncodeQueue) {
+            await new Promise((resolve)=>setTimeout(resolve, ENCODE_CONFIG.queuePollMs));
+          }
         }
 
         async writeEncodeChunkGroup(state, trackType, entries) {
@@ -5551,16 +5554,34 @@
         }
 
         async writeReadyEncodeSegments(state, currentSegment) {
-          if (!state.flushed || state.nextSegment >= state.segmentCount) {
-            return;
+          while (state.nextSegment < state.segmentCount) {
+            let k = state.nextSegment;
+            let videoExpected = Math.min(state.totalFrames, (k + 1) * state.segmentFrames);
+            let videoReady = state.videoReceived >= videoExpected;
+            let audioExpected = state.audioEnabled
+              ? Math.ceil(Math.min(state.totalSamples, Math.round((k + 1) * ENCODE_CONFIG.segmentSeconds * this.sampleRate)) / ENCODE_CONFIG.aacFrameSamples)
+              : 0;
+            let audioReady = !state.audioEnabled || state.flushed
+              || state.audioReceived >= audioExpected
+              || state.pendingAudio.some((entry)=>entry.segment > k);
+            let lag = currentSegment - k;
+            let pendingBytes = state.pendingVideo.reduce((sum, e)=>sum + e.chunk.byteLength, 0)
+              + state.pendingAudio.reduce((sum, e)=>sum + e.chunk.byteLength, 0);
+            let force = state.flushed || lag >= ENCODE_CONFIG.maxSegmentLag
+              || pendingBytes > ENCODE_CONFIG.maxPendingBytes;
+            if (!force && !(videoReady && audioReady)) {
+              break;
+            }
+            // partition不変条件: 書いたchunkへ後からサンプルを挿入しない。
+            // 安全弁で強制確定した場合、遅れて来たサンプルは次区間のchunkに入る。
+            let videoEntries = state.pendingVideo.filter((entry)=>entry.segment <= k);
+            state.pendingVideo = state.pendingVideo.filter((entry)=>entry.segment > k);
+            let audioEntries = state.pendingAudio.filter((entry)=>entry.segment <= k);
+            state.pendingAudio = state.pendingAudio.filter((entry)=>entry.segment > k);
+            await this.writeEncodeChunkGroup(state, "video", videoEntries);
+            await this.writeEncodeChunkGroup(state, "audio", audioEntries);
+            state.nextSegment += 1;
           }
-          let videoEntries = state.pendingVideo;
-          state.pendingVideo = [];
-          let audioEntries = state.pendingAudio;
-          state.pendingAudio = [];
-          await this.writeEncodeChunkGroup(state, "video", videoEntries);
-          await this.writeEncodeChunkGroup(state, "audio", audioEntries);
-          state.nextSegment = state.segmentCount;
         }
 
         async encode(file, options={}) {
@@ -5708,6 +5729,7 @@
             progress.value = curFrame * 1000 / this.fps.video;
             if (curFrame % state.segmentFrames == 0) {
               await this.renderEncodeAudioSegment(state, curFrame / state.segmentFrames);
+              await this.writeReadyEncodeSegments(state, curFrame / state.segmentFrames - 1);
             }
             await new Promise((resolve, reject)=>{setTimeout(resolve, 0)}); // to make time for other tasks to process
             let monitor = new Uint32Array(this.size.width * this.size.height);
@@ -5981,8 +6003,14 @@
             }
             let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:Math.round(curFrame * 1000000 / this.fps.video)});
             this.generatedVideoFrames.push(result);
-            this.videoEncoder.encode(result);
+            this.videoEncoder.encode(result, {keyFrame: curFrame % state.segmentFrames == 0});
             curFrame += 1;
+            if (curFrame % state.segmentFrames == 0 || curFrame >= state.totalFrames) {
+              await this.writeReadyEncodeSegments(state, Math.floor((curFrame - 1) / state.segmentFrames));
+            }
+            while (this.videoEncoder.encodeQueueSize > ENCODE_CONFIG.maxVideoEncodeQueue) {
+              await new Promise((resolve)=>setTimeout(resolve, ENCODE_CONFIG.queuePollMs));
+            }
           }
             await this.videoEncoder.flush();
             try { this.videoEncoder.close(); } catch {}
