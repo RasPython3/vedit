@@ -6035,6 +6035,12 @@
             }
             await Prompts.showError(e?.message || String(e));
           } finally {
+            if (state) {
+              for (let entry of [...state.pendingVideo, ...state.pendingAudio]) {
+                try { entry.chunk.close(); } catch {}
+              }
+            }
+            this.__encodeState = null;
             this.__encoding = false;
             try { popup.close(); } catch {}
           }
@@ -6498,20 +6504,9 @@
             URL.revokeObjectURL(url);
           }
 
-          await this.cleanAfterEncode();
           try {
             document.querySelector("pop-up#encoding").close();
           } catch {}
-        }
-        async cleanAfterEncode() {
-          let state = this.__encodeState;
-          if (state) {
-            for (let entry of [...state.pendingVideo, ...state.pendingAudio]) {
-              try { entry.chunk.close(); } catch {}
-            }
-            state.pendingVideo = [];
-            state.pendingAudio = [];
-          }
         }
       }
       var main;
