@@ -5534,7 +5534,7 @@
           }
         }
 
-        async encode(file, options={}) {
+        async encode(file) {
           if (this.__encoding) {
             await Prompts.showError("すでにエンコード中です。");
             return;
@@ -5553,13 +5553,6 @@
             });
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
             popup.activate();
-            this.encoderOptions = {
-              format: options.format || "mp4",
-              codecs: {
-                audio: (options.codecs || {}).audio || "aac",
-                video: (options.codecs || {}).video || "avc1"
-              }
-            };
             this.videoEncoderMetadata = {};
             this.audioEncoderMetadata = {};
             let maxFrame = Math.max(...this.layers.flatMap((layer)=>layer.map((src)=>src.options.at(-1).frames[1])));
@@ -5663,7 +5656,6 @@
               this.audioEncoder.configure(audioConfig.config);
               state.audioEnabled = true;
             } else {
-              this.encoderOptions.codecs.audio = undefined;
               console.warn("AudioEncoder (AAC) is not supported; encoding without audio.");
             }
             // decodeReady完了後に音声バッファを準備する（並行実行すると
@@ -6164,11 +6156,8 @@
             outputBoxes[0].child[0].child.set([0, 0, 0, 0], 92);
             outputBoxes[0].child[0].child.set([0, 0, 0, 0], 96); //next track id
 
-            let tracks = [];
-            if (this.encoderOptions.codecs.video) {
-              tracks.push({type: "video"});
-            }
-            if (this.encoderOptions.codecs.audio) {
+            let tracks = [{type: "video"}];
+            if (this.__encodeState.audioEnabled) {
               tracks.push({type: "audio"});
             }
 
