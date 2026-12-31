@@ -5826,7 +5826,7 @@
 
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = ()=>{
               if (this.ms >= curFrame * 1000 / this.fps.video) {
-                let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))([...handlingSources.values()]);
+                let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))(handlingSources.flatMap((m)=>[...m.values()]));
                 popup.querySelectorAll("svg g.src").forEach((g)=>{
                   let srctype = srctypes.pop();
                   if (srctype == SOURCE_TYPES.VIDEO) {
@@ -6159,8 +6159,8 @@
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
               popup.querySelectorAll("svg g.src").forEach((g)=>{
                 g.style.display = "none";
-            progress.value = totalFrames;
               });
+              progress.value = totalFrames;
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
             }, {once: true});
