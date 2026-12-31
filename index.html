@@ -3173,6 +3173,9 @@
           }
         }
         async getFrame(frame) {
+          if (!this.decoders.video) {
+            throw new Error("映像デコーダが使えません: " + this.file.name);
+          }
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
           if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
             await this.decoders.video.flush();
@@ -4115,6 +4118,18 @@
         }
       }
 
+      // デモ素材ロードのチューニング可能な値はここに集約する。
+      // 低速回線でも成功するよう、絶対時間のタイムアウトは設けず、
+      // 進捗が止まった場合（stall）だけ打ち切ってリトライする。
+      const DEMO_LOAD_CONFIG = {
+        maxConcurrentDownloads: 2, // 同時取得数。増やすと低速回線で詰まりやすい
+        maxAttempts: 5,            // 1ファイルあたりの最大試行回数（初回含む）
+        retryDelayMs: 1000,        // リトライ間隔の初期値
+        retryDelayFactor: 2,       // リトライごとに間隔へ掛ける係数
+        maxRetryDelayMs: 15000,    // リトライ間隔の上限
+        stallTimeoutMs: 60000      // 進捗がこの時間止まったら打ち切ってリトライ
+      };
+
       class EditorMain extends EventTarget {
         constructor() {
           super();
@@ -4946,6 +4961,100 @@
           await Prompts.showInfo("保存が完了しました。");
         }
 
+        // デモ素材を1回だけ取得する。失敗は {retryable, message} 形式で throw する。
+        fetchDemoResourceOnce(url, name, options={}) {
+          return new Promise((resolve, reject)=>{
+            let req = new XMLHttpRequest();
+            let stalled = false;
+            let stallTimer = null;
+            let armStallTimer = ()=>{
+              clearTimeout(stallTimer);
+              stallTimer = setTimeout(()=>{
+                stalled = true;
+                req.abort();
+              }, DEMO_LOAD_CONFIG.stallTimeoutMs);
+            };
+            let fail = (retryable, message)=>{
+              clearTimeout(stallTimer);
+              let error = new Error(message);
+              error.retryable = retryable;
+              reject(error);
+            };
+            req.addEventListener("progress", ()=>{
+              armStallTimer();
+            });
+            req.addEventListener("load", ()=>{
+              clearTimeout(stallTimer);
+              // file:// では status が 0 でも成功する。http(s) では 2xx のみ成功。
+              let okStatus = (req.status >= 200 && req.status < 300)
+                || (req.status == 0 && url.protocol == "file:");
+              if (!okStatus) {
+                let retryable = req.status == 408 || req.status == 429 || req.status >= 500;
+                fail(retryable, name + " の取得に失敗しました (HTTP " + req.status + ")");
+                return;
+              }
+              let response = req.response;
+              if (options.responseType == "arraybuffer") {
+                if (!(response instanceof ArrayBuffer) || response.byteLength == 0) {
+                  fail(true, name + " の取得結果が空でした");
+                  return;
+                }
+              } else if (typeof response != "string" || response.length == 0) {
+                fail(true, name + " の取得結果が空でした");
+                return;
+              }
+              resolve({response, contentType: req.getResponseHeader("Content-Type") || undefined});
+            });
+            req.addEventListener("error", ()=>{
+              fail(true, name + " の取得に失敗しました (ネットワークエラー)");
+            });
+            req.addEventListener("abort", ()=>{
+              if (stalled) {
+                fail(true, name + " の取得が止まったため打ち切りました");
+              } else {
+                fail(true, name + " の取得が中断されました");
+              }
+            });
+            req.responseType = options.responseType || "";
+            req.open("GET", url);
+            if (options.mimeType) {
+              req.overrideMimeType(options.mimeType);
+            }
+            if (options.noCache && (url.protocol == "http:" || url.protocol == "https:")) {
+              // file:// ではキャッシュ制御ヘッダは意味を持たないため付けない
+              req.setRequestHeader("Pragma", "no-cache");
+              req.setRequestHeader("Cache-Control", "no-cache");
+              req.setRequestHeader("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
+            }
+            // 素材本体は no-cache を付けない。低速回線ではHTTPキャッシュが効く方が速く、
+            // 再検証に失敗して読めなくなるより古いキャッシュでも読める方がよい。
+            // 素材を差し替える場合はファイル名を変えること（古い素材と新しい
+            // meta.json の組み合わせを防ぐため）。
+            armStallTimer();
+            req.send();
+          });
+        }
+
+        // リトライ付き取得。最終的に失敗したらファイル名入りの Error を throw する。
+        async fetchDemoResource(url, name, options={}) {
+          let delay = DEMO_LOAD_CONFIG.retryDelayMs;
+          for (let attempt = 1; ; attempt++) {
+            try {
+              return await this.fetchDemoResourceOnce(url, name, options);
+            } catch (e) {
+              if (!e.retryable || attempt >= DEMO_LOAD_CONFIG.maxAttempts) {
+                throw new Error(e.message + "（" + attempt + "回試行）\n"
+                  + "回線状況を確認して、もう一度読み込んでください。");
+              }
+              console.warn(e.message + "、" + delay + "ms後にリトライします ("
+                + attempt + "/" + DEMO_LOAD_CONFIG.maxAttempts + ")");
+              await new Promise((resolve)=>setTimeout(resolve, delay));
+              delay = Math.min(delay * DEMO_LOAD_CONFIG.retryDelayFactor,
+                DEMO_LOAD_CONFIG.maxRetryDelayMs);
+            }
+          }
+        }
+
         async loadProject() {
           let fileHandle;
           if (!this.demo) {
@@ -4981,23 +5090,10 @@
                   }
                 });
               } else {
-                let req = new XMLHttpRequest();
-                let promise = new Promise((resolve, reject)=>{
-                  req.addEventListener("readystatechange", ()=>{
-                    if (req.readyState == 4) {
-                      resolve(req.response);
-                    }
-                  });
-                  req.addEventListener("error", reject);
-                  req.addEventListener("abort", reject);
-                });
-                req.open("GET", new URL("meta.json", this.dir));
-                req.overrideMimeType("application/json");
-                req.setRequestHeader("Pragma", "no-cache");
-                req.setRequestHeader("Cache-Control", "no-cache");
-                req.setRequestHeader("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
-                req.send();
-                data = JSON.parse(await promise, (key, value)=>{
+                let {response} = await this.fetchDemoResource(
+                  new URL("meta.json", this.dir), "meta.json",
+                  {mimeType: "application/json", noCache: true});
+                data = JSON.parse(response, (key, value)=>{
                   if (Object.isPrototypeOf(value) && value.as == "OptionValue") {
                     return new OptionValue(value);
                   } else {
@@ -5005,7 +5101,7 @@
                   }
                 });
               }
-            } catch {
+            } catch (e) {
               if (!this.demo) {
                 throw "meta.jsonが破損しているか、veditのものではありません。";
               } else {
@@ -5031,6 +5127,48 @@
             let size = 0;
             // prepare layer data
             data.layers = data.layers.map((l)=>Array.prototype.isPrototypeOf(l) ? {"volume": 1.0, "objects": l} : l);
+            // デモ素材は同時実行数を制限して先に取得する（低速回線で詰まらせない）。
+            // 同じ path は1回だけ取得し、失敗した素材だけリトライされる。
+            let demoResources = new Map();
+            if (this.demo) {
+              let paths = [...new Set(data.layers.flatMap(({objects})=>
+                objects.map((object)=>object.path).filter((path)=>path)))];
+              let done = 0;
+              progress.max = paths.length;
+              progress.min = 0;
+              progress.value = 0;
+              let queue = [...paths];
+              let loadError = null;
+              let workers = Array.from(
+                {length: Math.min(DEMO_LOAD_CONFIG.maxConcurrentDownloads, paths.length)},
+                async ()=>{
+                  while (queue.length > 0 && !loadError) {
+                    let path = queue.shift();
+                    let name = path.split("/").at(-1);
+                    console.log("素材を読み込み中...: " + name);
+                    let fetched;
+                    try {
+                      fetched = await this.fetchDemoResource(
+                      new URL(path, this.dir), name,
+                      {responseType: "arraybuffer"});
+                    } catch (e) {
+                      loadError = loadError || e;
+                      break;
+                    }
+                    let {response, contentType} = fetched;
+                    demoResources.set(path, [response, contentType]);
+                    done += 1;
+                    progress.value = done;
+                    console.log("素材を読み込み中... "
+                      + done + "/" + paths.length + "件");
+                  }
+                });
+              await Promise.all(workers);
+              if (loadError) {
+                throw loadError;
+              }
+              console.log("素材を構築中...");
+            }
             for (let {objects} of data.layers) {
               handles.push([]);
               for (let index = 0; index < objects.length; index++) {
@@ -5055,28 +5193,8 @@
                 } else {
                   let buffer, mime;
                   if (objects[index].path) {
-                    let req = new XMLHttpRequest();
-                    let promise = new Promise((resolve, reject)=>{
-                      req.addEventListener("readystatechange", ()=>{
-                        if (req.readyState == 4) {
-                          resolve(req.response);
-                        }
-                      });
-                      req.addEventListener("error", reject);
-                      req.addEventListener("abort", reject);
-                    });
-                    req.responseType = "arraybuffer";
-                    req.open("GET", new URL(objects[index].path, this.dir));
-                    req.setRequestHeader("Pragma", "no-cache");
-                    req.setRequestHeader("Cache-Control", "no-cache");
-                    req.setRequestHeader("If-Modified-Since", "Thu, 01 Jun 1970 00:00:00 GMT");
-                    req.send();
-                    buffer = await promise;
-                    console.log(req, buffer);
-                    mime = req.getResponseHeader("Content-Type");
-                    if (mime == null) {
-                      mime = undefined;
-                    }
+                    [buffer, mime] = demoResources.get(objects[index].path);
+                    buffer = buffer.slice(0); // decodeAudioDataでdetachされるため複製する
                   }
                   let cls = this.tree.getSourceClassFromType(objects[index].type) || SourceBase;
                   if (buffer) {
@@ -5087,6 +5205,8 @@
               }
               layerIndex += 1;
             }
+            // handles へ複製済みのため原本は解放する（構築・デコード時の保持を約2倍にしない）
+            demoResources.clear();
             progress.max = size;
             progress.min = 0;
             progress.value = 0;
