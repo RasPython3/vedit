@@ -5722,8 +5722,8 @@
               cancelButton.onclick = ()=>{ state.cancelled = true; };
             }
             let progress = popup.querySelector("progress");
-            progress.value = 0;
-            progress.setAttribute("max", totalFrames);
+            progress.removeAttribute("value");
+            progress.removeAttribute("max");
             this.generatedVideoFrames = [];
             let onEncoderError = (e)=>{
               console.error(e);
@@ -5821,6 +5821,8 @@
             await state.sink.write(mdatHeader);
             let curFrame = 0;
             // animation start
+            progress.setAttribute("max", totalFrames);
+            progress.value = 0;
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = ()=>{
               if (this.ms >= curFrame * 1000 / this.fps.video) {
                 let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))(handlingSources.flatMap((m)=>[...m.values()]));
@@ -6153,11 +6155,11 @@
             if (state.meta.video.sizes.length != curFrame) {
               throw new Error("映像フレームが不足しています（" + state.meta.video.sizes.length + " / " + curFrame + "）。");
             }
+            progress.value = totalFrames;
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
               popup.querySelectorAll("svg g.src").forEach((g)=>{
                 g.style.display = "none";
               });
-              progress.value = totalFrames;
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
             }, {once: true});
