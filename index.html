@@ -2987,7 +2987,7 @@
         hasAudio() {
           return this.tracks.some((track)=>track.type == "sound");
         }
-        async decodeReady(context) {
+        async decodeReady() {
           this.decoders = {video: undefined, audio: undefined};
           this.frames = {video: []};
           this.audioDatas = [];
