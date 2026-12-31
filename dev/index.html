@@ -3431,6 +3431,7 @@
         }
         async makeSynthesis() {
           this.aborter.abort();
+          this.aborter = new AbortController();
           let query = await this.callEndpoint(`/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
             method: "POST",
             signal: this.aborter.signal
