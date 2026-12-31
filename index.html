@@ -4118,6 +4118,30 @@
         }
       }
 
+      // エンコードのチューニング可能な値はここに集約する。
+      // GOP長（区間長）などを変えるときはこの定数だけを触ればよい。
+      const ENCODE_CONFIG = {
+        segmentSeconds: 2,              // 区間長 = GOP長（秒）。区間境界でキーフレーム強制
+        videoCodec: "avc1.42C029",      // Baseline固定（Bフレームなし前提）
+        audioCodec: "mp4a.40.2",        // AAC LC
+        aacFrameSamples: 1024,
+        primingMarginFrames: 4,         // AACプライミング分の予約マージン（フレーム数）
+        maxSegmentLag: 4,               // 安全弁: この区間数以上確定しなければ強制確定
+        maxPendingBytes: 64 * 1024 * 1024, // 安全弁: 未確定chunk保持量の上限
+        maxVideoEncodeQueue: 16,        // バックプレッシャ閾値
+        maxAudioEncodeQueue: 16,
+        queuePollMs: 1,
+        moovFixedBytes: 1045,           // moov固定部の概算
+        descriptionMarginBytes: 512,    // avcC/esds 1つあたりの上限マージン
+        moovExtraMarginBytes: 128,      // colr/edts等
+        chunkCountSafetyFactor: 2,      // 安全弁分割を見込んだchunk数上限係数
+        keyframeSafetyFactor: 2,        // 追加キーフレームを見込んだstss上限係数
+        moovReserveFactor: 1.5,
+        moovReservePaddingBytes: 64 * 1024,
+        minMoovReserveBytes: 64 * 1024,
+        demoMaxMs: 10000
+      };
+
       // デモ素材ロードのチューニング可能な値はここに集約する。
       // 低速回線でも成功するよう、絶対時間のタイムアウトは設けず、
       // 進捗が止まった場合（stall）だけ打ち切ってリトライする。
