@@ -3724,6 +3724,25 @@
 
           div = document.createElement("div");
           label = document.createElement("label");
+          label.innerText = "フォント";
+          label.setAttribute("for", "font-family");
+          let fontFamily = document.createElement("input");
+          fontFamily.setAttribute("name", "font-family");
+          fontFamily.setAttribute("type", "text");
+          fontFamily.setAttribute("placeholder", "auto");
+          fontFamily.setAttribute("list", "font-family-list-" + this.id);
+          let fontFamilyList = document.createElement("datalist");
+          fontFamilyList.setAttribute("id", "font-family-list-" + this.id);
+          fontFamilyList.append(...["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "Noto Sans JP", "Noto Serif JP", "Hiragino Sans", "Hiragino Mincho ProN", "Yu Gothic", "Yu Mincho", "Meiryo", "MS PGothic", "MS PMincho", "Arial", "Times New Roman", "Courier New", "Georgia", "Verdana"].map((name)=>{
+            let el = document.createElement("option");
+            el.setAttribute("value", name);
+            return el;
+          }));
+          div.append(label, fontFamily, fontFamilyList);
+          this.__detail.appendChild(div);
+
+          div = document.createElement("div");
+          label = document.createElement("label");
           label.innerText = "フォントサイズ";
           label.setAttribute("for", "font-size");
           let size = document.createElement("transitional-input");
@@ -3783,7 +3802,29 @@
           this.__detail.appendChild(div); */
 
           text.addEventListener("input", (e)=>{this.options[0].text = e.target.value;});
-          //fontFamily.addEventListener("change", (e)=>{this.options[0].fontFamily = e.target.value;});
+          let loadLocalFonts = async ()=>{
+            if (!window.queryLocalFonts || fontFamilyList.dataset.localFontsLoaded || fontFamilyList.dataset.localFontsLoading) {
+              return;
+            }
+            fontFamilyList.dataset.localFontsLoading = "true";
+            try {
+              TextSource.localFontFamilies ??= window.queryLocalFonts().then((fonts)=>[...new Set(fonts.map((font)=>font.family).filter(Boolean))].sort((a, b)=>a.localeCompare(b)));
+              let existing = new Set([...fontFamilyList.options].map((option)=>option.value));
+              fontFamilyList.append(...(await TextSource.localFontFamilies).filter((name)=>!existing.has(name)).map((name)=>{
+                let el = document.createElement("option");
+                el.setAttribute("value", name);
+                return el;
+              }));
+              fontFamilyList.dataset.localFontsLoaded = "true";
+            } catch {
+              delete TextSource.localFontFamilies;
+            } finally {
+              delete fontFamilyList.dataset.localFontsLoading;
+            }
+          };
+          fontFamily.addEventListener("focus", loadLocalFonts);
+          fontFamily.addEventListener("click", loadLocalFonts);
+          fontFamily.addEventListener("change", (e)=>{this.options[0].fontFamily = e.target.value;});
           size.begin.addEventListener("change", (e)=>{this.options[0].fontSize.begin = e.target.value;});
           size.end.addEventListener("change", (e)=>{this.options[0].fontSize.end = e.target.value;});
           //fontStyle.addEventListener("change", (e)=>{this.options[0].fontStyle = e.target.value;});
@@ -3805,9 +3846,9 @@
               this.__preview.children[0].innerText = this.__preview.children[1].innerText = e.value;
               this.setTitle(e.value);
               this.calcAll();
-            /*} else if (e.key == "fontFamily") {
+            } else if (e.key == "fontFamily") {
               fontFamily.value = this.__preview.style.fontFamily = e.value;
-              this.calcAll();*/
+              this.calcAll();
             } else if (e.key == "fontSize") {
               size.begin.value = e.value.begin;
               size.end.value = e.value.end;
@@ -3836,6 +3877,7 @@
           let text = document.createElementNS("http://www.w3.org/2000/svg", "text");
           text.innerHTML = "<tspan>" + this.options[0].text.split(/\n/g).join(`</tspan><tspan x=\"0\" dy=\"${(this.options[0].lineSpacing || 0) + 1}em\">`) + "</tspan>";
           text.setAttribute("dominant-baseline", "text-before-edge");
+          text.style.fontFamily = this.options[0].fontFamily;
           text.style.fontWeight = this.options[0].fontWeight;
           this.__svg.appendChild(text);
           this.__svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
