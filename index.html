@@ -5470,11 +5470,9 @@
             data: totalBuffer,
             timestamp: Math.round(segStartSample * 1000000 / this.sampleRate)
           });
-          if (state.lastAudioData) {
-            try { state.lastAudioData.close(); } catch {}
-          }
-          state.lastAudioData = audioData;
           this.audioEncoder.encode(audioData);
+          // encode() は内部で複製するため、直後にcloseしてよい
+          try { audioData.close(); } catch {}
           while (this.audioEncoder.encodeQueueSize > ENCODE_CONFIG.maxAudioEncodeQueue) {
             await new Promise((resolve)=>setTimeout(resolve, ENCODE_CONFIG.queuePollMs));
             this.checkEncodeState(state);
@@ -5592,7 +5590,6 @@
               flushed: false,
               cancelled: false,
               error: null,
-              lastAudioData: null,
               sink: null,
               reserve: 0,
               ftypLength: 24,
@@ -6040,10 +6037,6 @@
               await this.audioEncoder.flush();
             }
             try { this.audioEncoder.close(); } catch {}
-            if (state.lastAudioData) {
-              try { state.lastAudioData.close(); } catch {}
-              state.lastAudioData = null;
-            }
             state.flushed = true;
             await this.writeReadyEncodeSegments(state, state.segmentCount);
             this.checkEncodeState(state);
