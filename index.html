@@ -1604,7 +1604,6 @@
         </svg>
         <progress style="width: 80%; margin: 2em;"></progress>
         <label style="margin: 1em;">エンコード中...</label>
-        <button name="encode-cancel" type="button">キャンセル</button>
       </div>
     </pop-up>
     <pop-up id="project-settings">
@@ -5432,9 +5431,6 @@
           if (state.error) {
             throw state.error;
           }
-          if (state.cancelled) {
-            throw new Error("エンコードをキャンセルしました。");
-          }
         }
 
         async openEncodeSink(file) {
@@ -5706,7 +5702,6 @@
               nextSegment: 0,
               mdatBytes: 0,
               flushed: false,
-              cancelled: false,
               error: null,
               sink: null,
               reserve: 0,
@@ -5717,10 +5712,6 @@
               }
             };
             this.__encodeState = state;
-            let cancelButton = popup.querySelector("button[name=\"encode-cancel\"]");
-            if (cancelButton) {
-              cancelButton.onclick = ()=>{ state.cancelled = true; };
-            }
             let progress = popup.querySelector("progress");
             progress.removeAttribute("value");
             progress.removeAttribute("max");
