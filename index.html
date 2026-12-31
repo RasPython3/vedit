@@ -5574,7 +5574,7 @@
             };
             this.videoEncoder = new VideoEncoder({
               output: (chunk, metadata)=>this.handleEncodedVideoChunk(chunk, metadata),
-              error: console.error
+              error: onEncoderError
             });
             let videoBitrate = Math.round(Math.min(ENCODE_CONFIG.maxVideoBitrate,
               Math.max(ENCODE_CONFIG.minVideoBitrate,
@@ -5979,11 +5979,7 @@
             }
             let result = new VideoFrame(monitor, {format:"RGBA", codedWidth:this.size.width, codedHeight:this.size.height, colorSpace:new VideoColorSpace(), timestamp:Math.round(curFrame * 1000000 / this.fps.video)});
             this.generatedVideoFrames.push(result);
-            try {
-              this.videoEncoder.encode(result, {keyFrame: curFrame % state.segmentFrames == 0});
-            } catch(e) {
-              console.error(e);
-            }
+            this.videoEncoder.encode(result, {keyFrame: curFrame % state.segmentFrames == 0});
             curFrame += 1;
             if (curFrame % state.segmentFrames == 0 || curFrame >= state.totalFrames) {
               await this.writeReadyEncodeSegments(state, Math.floor((curFrame - 1) / state.segmentFrames));
@@ -5994,11 +5990,7 @@
             }
           }
             this.checkEncodeState(state);
-            try {
-              await this.videoEncoder.flush();
-            } catch(e) {
-              console.error(e);
-            }
+            await this.videoEncoder.flush();
             try { this.videoEncoder.close(); } catch {}
             while (this.generatedVideoFrames.length > 0) {
               this.generatedVideoFrames.pop().close();
