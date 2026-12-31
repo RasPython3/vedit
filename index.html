@@ -6006,6 +6006,11 @@
             state.flushed = true;
             await this.writeReadyEncodeSegments(state, state.segmentCount);
             this.checkEncodeState(state);
+            // 提出した全フレーム分のchunkが無ければエラー（映像0件での完了防止）。
+            // totalFramesでなく提出数curFrameと比較する（浮動小数点の境界で1ずれる場合があるため）
+            if (state.meta.video.sizes.length != curFrame) {
+              throw new Error("映像フレームが不足しています（" + state.meta.video.sizes.length + " / " + curFrame + "）。");
+            }
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
               popup.querySelectorAll("svg g.src").forEach((g)=>{
                 g.style.display = "none";
