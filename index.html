@@ -5655,7 +5655,6 @@
             if (!videoConfig) {
               throw new Error("この解像度・フレームレートでは映像エンコーダが使えません。");
             }
-            console.log("VideoEncoder config:", videoConfig);
             this.videoEncoder.configure(videoConfig);
             this.audioEncoder = new AudioEncoder({
               output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
