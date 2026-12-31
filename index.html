@@ -4999,15 +4999,6 @@
                   fail(true, name + " の取得結果が空でした");
                   return;
                 }
-                // 圧縮されていない場合のみ Content-Length と照合し、途中切断を検出する
-                let length = Number(req.getResponseHeader("Content-Length"));
-                if (!req.getResponseHeader("Content-Encoding")
-                    && Number.isFinite(length) && length > 0
-                    && length != response.byteLength) {
-                  fail(true, name + " の取得が途中で切れました ("
-                    + response.byteLength + "/" + length + " バイト)");
-                  return;
-                }
               } else if (typeof response != "string" || response.length == 0) {
                 fail(true, name + " の取得結果が空でした");
                 return;
