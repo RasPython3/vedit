@@ -2591,6 +2591,7 @@
           this._destinations = [];
           this._started = false;
           this._pendingStop = undefined;
+          this._currentNode = undefined;
         }
 
         connect(...args) {
@@ -2606,6 +2607,10 @@
             this._destinations = this._destinations.filter((dest)=>dest[0] != args[0]);
           }
           this.sourceNodes.forEach((node)=>node.disconnect(...args));
+        }
+
+        get currentNode() {
+          return this._currentNode;
         }
 
         _cumulativeDurations() {
@@ -2661,6 +2666,9 @@
             });
             this._destinations.forEach((dest)=>node.connect(...dest));
             node.start(when + Math.max(0, bufferStart - offset), startOffset, playDuration);
+            if (this._currentNode == undefined) {
+              this._currentNode = node;
+            }
             this.sourceNodes.push(node);
           }
           if (this._pendingStop != undefined) {
@@ -3273,6 +3281,7 @@
               try { audioData.close(); } catch {}
             }
             this.audioDatas = [];
+            this.audioBuffers = buffers;
             return buffers;
           })();
           this.__audioBuffersPromise = promise;
@@ -6156,7 +6165,7 @@
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
             }, {once: true});
-            await this.generateOutputVideo();
+            await this.generateOutputVideo(file);
           } catch (e) {
             console.error(e);
             if (state?.sink) {
@@ -6213,7 +6222,8 @@
           state.pendingAudio.push({chunk, segment});
         }
 
-        async generateOutputVideo() {
+        async generateOutputVideo(file) {
+          var outputVideoFile = file;
           var outputBoxes = [];
           let creationTime = convertIntToArray(Math.floor((new Date() - new Date("1904-01-01 00:00:00")) / 1000), 4);
           let modificationTime = [...creationTime];
@@ -6460,11 +6470,13 @@
                 stbl.child[2].child.set(convertIntToArray(stsc_entries.length, 4), 4);
                 stbl.child[2].child.set(stsc_entries.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
-                let chunkCount = this.__encodeState.meta.video.perChunk.length;
-                stbl.child[3].child = new Uint8Array(8 + chunkCount*8);
+                track.chunkSize = this.__encodeState.meta.video.perChunk.length;
+
+                track.stco = stbl.child[3];
+                stbl.child[3].child = new Uint8Array(8 + track.chunkSize*8);
                 stbl.child[3].child.set([0], 0);
                 stbl.child[3].child.set([0, 0, 0], 1);
-                stbl.child[3].child.set(convertIntToArray(chunkCount, 4), 4);
+                stbl.child[3].child.set(convertIntToArray(track.chunkSize, 4), 4);
                 this.__encodeState.meta.video.offsets.forEach((offset, index)=>{
                   stbl.child[3].child.set(convertBigIntToArray(BigInt(offset), 8), 8 + index * 8);
                 });
@@ -6570,11 +6582,13 @@
                 stbl.child[2].child.set(convertIntToArray(stsc_entries.length, 4), 4);
                 stbl.child[2].child.set(stsc_entries.flat().map((i)=>convertIntToArray(i, 4)).flat(), 8);
 
-                let chunkCount = this.__encodeState.meta.audio.perChunk.length;
-                stbl.child[3].child = new Uint8Array(8 + chunkCount*8);
+                track.chunkSize = this.__encodeState.meta.audio.perChunk.length;
+
+                track.stco = stbl.child[3];
+                stbl.child[3].child = new Uint8Array(8 + track.chunkSize*8);
                 stbl.child[3].child.set([0], 0);
                 stbl.child[3].child.set([0, 0, 0], 1);
-                stbl.child[3].child.set(convertIntToArray(chunkCount, 4), 4);
+                stbl.child[3].child.set(convertIntToArray(track.chunkSize, 4), 4);
                 this.__encodeState.meta.audio.offsets.forEach((offset, index)=>{
                   stbl.child[3].child.set(convertBigIntToArray(BigInt(offset), 8), 8 + index * 8);
                 });
