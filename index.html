@@ -5664,9 +5664,12 @@
           try {
             popup.querySelectorAll("svg g.src").forEach((g)=>{
               g.setAttribute("class", "src");
-              g.style.display = "none";
+              g.style.display = "";
             });
-            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
+            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "";
+            popup.querySelectorAll("svg animateTransform").forEach((el)=>{
+              try { el.beginElement(); } catch {}
+            });
             popup.activate();
             this.encoderOptions = {
               format: options.format || "mp4",
@@ -5818,13 +5821,6 @@
             await state.sink.write(mdatHeader);
             let curFrame = 0;
             // animation start
-            popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
-              popup.querySelectorAll("svg g.src").forEach((g)=>{
-                g.style.display = "";
-              });
-              popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "";
-            }, {once: true});
-
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = ()=>{
               if (this.ms >= curFrame * 1000 / this.fps.video) {
                 let srctypes = ((array)=>[...array.map((src)=>src.type), ...Array(Math.max(0,4-array.length)).fill(-1)].sort(()=>Math.random()-0.5).slice(0,4))(handlingSources.flatMap((m)=>[...m.values()]));
