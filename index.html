@@ -3174,7 +3174,6 @@
               console.log(config, this);
               decoder.configure(config);
               this.decoders.audio = decoder;
-              this.ctx = context;
             }
           }
         }
@@ -3213,42 +3212,49 @@
           }
           return this.frames.video.at(0)?.clone();
         }
-        async getAudioNode() {
-          this.audioBuffers = [];
-          let track = this.tracks.find((track)=>track.type=="sound" && track.description!=undefined);
-          for (let chunk of track.chunks) {
-            this.decoders.audio.decode(chunk);
+        async getAudioBuffers() {
+          if (this.__audioBuffersPromise) {
+            return this.__audioBuffersPromise;
           }
-          let promise = new Promise((resolve, reject)=>{
-            this.decoders.audio.addEventListener("dequeue", ()=>{
-              if (this.decoders.audio.decodeQueueSize == 0) {
-                resolve();
-              }
-            })
-          });
-          await this.decoders.audio.flush();
-          await promise;
-          for (let audioData of this.audioDatas) {
-            let audioBuffer = new AudioBuffer({
-              length: audioData.duration * audioData.sampleRate / (1000 * 1000),
-              numberOfChannels: audioData.format.endsWith("-planar")?audioData.numberOfChannels:1,
-              sampleRate: audioData.sampleRate,
-            });
-            for (let ch=0; ch < audioData.numberOfChannels && audioData.format.endsWith("-planar") || ch == 0; ch++) {
-              let buffer = new Float32Array(Math.round(audioData.allocationSize({planeIndex: ch}) / Math.round(parseInt(audioData.format.split("-")[0].slice(1)) / 8)));
-              audioData.copyTo(buffer, {planeIndex: ch});
-              audioBuffer.copyToChannel(buffer, ch, 0);
+          this.__audioBuffersPromise = (async ()=>{
+            let track = this.tracks.find((track)=>track.type=="sound" && track.description!=undefined);
+            if (!track || !this.decoders?.audio) {
+              return [];
             }
-            this.audioBuffers.push(audioBuffer);
-          }
-          let audioBuffersNode = new MultipleAudioBuffersSourceNode(
-            this.ctx,
-            this.audioBuffers,
+            this.audioDatas = [];
+            for (let chunk of track.chunks) {
+              this.decoders.audio.decode(chunk);
+            }
+            await this.decoders.audio.flush();
+            let buffers = [];
+            for (let audioData of this.audioDatas) {
+              let audioBuffer = new AudioBuffer({
+                length: audioData.numberOfFrames,
+                numberOfChannels: audioData.format.endsWith("-planar")?audioData.numberOfChannels:1,
+                sampleRate: audioData.sampleRate,
+              });
+              for (let ch=0; ch < audioData.numberOfChannels && audioData.format.endsWith("-planar") || ch == 0; ch++) {
+                let buffer = new Float32Array(Math.round(audioData.allocationSize({planeIndex: ch}) / Math.round(parseInt(audioData.format.split("-")[0].slice(1)) / 8)));
+                audioData.copyTo(buffer, {planeIndex: ch});
+                audioBuffer.copyToChannel(buffer.subarray(0, audioBuffer.length), ch, 0);
+              }
+              buffers.push(audioBuffer);
+              try { audioData.close(); } catch {}
+            }
+            this.audioDatas = [];
+            this.audioBuffers = buffers;
+            return buffers;
+          })();
+          return this.__audioBuffersPromise;
+        }
+        async getAudioNode(ctx) {
+          return new MultipleAudioBuffersSourceNode(
+            ctx,
+            await this.getAudioBuffers(),
             {
               channelCountMode: "max"
             }
           );
-          return audioBuffersNode;
         }
         static async getSourceFromFileHandle(fileHandle) {
           if (!FileSystemFileHandle.prototype.isPrototypeOf(fileHandle)) {
@@ -3301,12 +3307,14 @@
         hasAudio() {
           return true;
         }
-        async decodeReady(ctx) {
-          this.ctx = ctx;
+        async decodeReady() {
         }
-        async getAudioNode() {
+        async getAudioBuffers() {
+          return this.audioBuffer ? [this.audioBuffer] : [];
+        }
+        async getAudioNode(ctx) {
           return new AudioBufferSourceNode(
-            this.ctx,
+            ctx,
             {
               buffer: this.audioBuffer
             }
@@ -3470,9 +3478,9 @@
 
           this.options[0].redraw();
         }
-        async getAudioNode() {
+        async getAudioNode(ctx) {
           return new AudioBufferSourceNode(
-            this.ctx,
+            ctx,
             {
               buffer: this.audioBuffer
             }
@@ -5465,7 +5473,7 @@
           for (let layer of this.layers) {
             for (let src of layer) {
               if (src.hasAudio()) {
-                promises.push(src.decodeReady(audioCtx));
+                promises.push(src.decodeReady());
               } else {
                 promises.push(src.decodeReady());
               }
@@ -5483,7 +5491,7 @@
             for (let src of layer) {
               timing.push([...src.options[0].frames, src]);
               if (src.hasAudio()) {
-                let node = await src.getAudioNode();
+                let node = await src.getAudioNode(audioCtx);
                 node.connect(layernode);
                 if (AudioBufferSourceNode.prototype.isPrototypeOf(node)) {
                   node.start(src.options[0].frames[0] / (this.fps.video * 1000), src.options[0].span[0] / (this.fps.video * 1000), (src.options[0].frames[1] - src.options[0].frames[0]) / (this.fps.video * 1000));
