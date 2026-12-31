@@ -4138,6 +4138,20 @@
       const ENCODE_CONFIG = {
         segmentSeconds: 2,              // 区間長 = GOP長（秒）。区間境界でキーフレーム強制
         videoCodec: "avc1.42C029",      // Baseline固定（Bフレームなし前提）
+        // 映像エンコーダ設定の候補。isConfigSupportedで上から順に試し、
+        // 最初に通ったものを使う。quantizer/prefer-hardwareは環境によって
+        // 非対応（実機・Linux headlessで確認）なため、段階的に落とす。
+        videoEncoderCandidates: [
+          {bitrateMode: "quantizer", hardwareAcceleration: "prefer-hardware", latencyMode: "quality"},
+          {bitrateMode: "quantizer", latencyMode: "quality"},
+          {bitrateMode: "variable", hardwareAcceleration: "prefer-hardware", latencyMode: "quality"},
+          {bitrateMode: "variable", latencyMode: "quality"},
+          {bitrateMode: "variable"} // 最終候補は最小構成
+        ],
+        // variable時のbitrate導出: width * height * fps * この値（bit/pixel/frame）
+        videoBitratePerPixel: 0.15,
+        minVideoBitrate: 500 * 1000,
+        maxVideoBitrate: 50 * 1000 * 1000,
         audioCodec: "mp4a.40.2",        // AAC LC
         aacFrameSamples: 1024,
         primingMarginFrames: 4,         // AACプライミング分の予約マージン（フレーム数）
@@ -5677,14 +5691,40 @@
               output: (chunk, metadata)=>this.handleEncodedVideoChunk(chunk, metadata),
               error: console.error
             });
-            let videoConfig = {
-              codec: ENCODE_CONFIG.videoCodec,
-              width: this.size.width,
-              height: this.size.height,
-              bitrateMode: "quantizer",
-              framerate: this.fps.video,
-              hardwareAcceleration: "prefer-hardware"
-            };
+            let videoBitrate = Math.round(Math.min(ENCODE_CONFIG.maxVideoBitrate,
+              Math.max(ENCODE_CONFIG.minVideoBitrate,
+                this.size.width * this.size.height * this.fps.video * ENCODE_CONFIG.videoBitratePerPixel)));
+            let videoConfig = null;
+            for (let candidate of ENCODE_CONFIG.videoEncoderCandidates) {
+              let config = {
+                codec: ENCODE_CONFIG.videoCodec,
+                width: this.size.width,
+                height: this.size.height,
+                framerate: this.fps.video,
+                ...candidate
+              };
+              if (config.bitrateMode == "variable") {
+                config.bitrate = videoBitrate;
+              }
+              if (!VideoEncoder.isConfigSupported) {
+                videoConfig = config;
+                break;
+              }
+              try {
+                let supported = await VideoEncoder.isConfigSupported(config);
+                if (supported.supported) {
+                  videoConfig = supported.config;
+                  break;
+                }
+              } catch (e) {
+                // 候補が不正な組み合わせだとrejectしうるので次の候補へ
+                console.warn("VideoEncoder config candidate rejected:", candidate, e);
+              }
+            }
+            if (!videoConfig) {
+              throw new Error("この解像度・フレームレートでは映像エンコーダが使えません。");
+            }
+            console.log("VideoEncoder config:", videoConfig);
             this.videoEncoder.configure(videoConfig);
             this.audioEncoder = new AudioEncoder({
               output: (chunk, metadata)=>this.handleEncodedAudioChunk(chunk, metadata),
