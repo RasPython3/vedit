@@ -2578,14 +2578,15 @@
       class MultipleAudioBuffersSourceNode extends AudioBufferSourceNode {
         // buffers配列ごとの累積duration。同じ配列を使い回す区間レンダリングで
         // 毎回先頭から走査しないためのキャッシュ（配列は不変である前提）
-        static _prefixCache = new WeakMap();
+        static _cumulativeDurationCache = new WeakMap();
         constructor(context, buffers, options={}) {
           super(context, {...options, buffer: null});
           // 子ノードはstart()で重なる範囲だけ作る。コンストラクタで全バッファ分の
           // ノードを作ると、区間ごとにgetAudioNode()する長編で
           // バッファ数×区間数のノード構築になるため
-          this.buffers = buffers;
-          this._options = options;
+          this.buffers = buffers.slice();
+          this._options = {...options};
+          this._cumulativeDurationCacheKey = buffers;
           this.sourceNodes = [];
           this._destinations = [];
           this._started = false;
@@ -2607,16 +2608,22 @@
           this.sourceNodes.forEach((node)=>node.disconnect(...args));
         }
 
-        _prefix() {
-          let prefix = MultipleAudioBuffersSourceNode._prefixCache.get(this.buffers);
-          if (!prefix) {
-            prefix = new Float64Array(this.buffers.length + 1);
-            for (let i = 0; i < this.buffers.length; i++) {
-              prefix[i + 1] = prefix[i] + this.buffers[i].duration;
-            }
-            MultipleAudioBuffersSourceNode._prefixCache.set(this.buffers, prefix);
+        _cumulativeDurations() {
+          let cached = MultipleAudioBuffersSourceNode._cumulativeDurationCache.get(this._cumulativeDurationCacheKey);
+          if (cached && cached.bufferCount == this.buffers.length
+              && cached.firstBuffer === this.buffers[0]
+              && cached.lastBuffer === this.buffers.at(-1)) {
+            return cached.cumulativeDurations;
           }
-          return prefix;
+          let cumulativeDurations = new Float64Array(this.buffers.length + 1);
+          for (let i = 0; i < this.buffers.length; i++) {
+            cumulativeDurations[i + 1] = cumulativeDurations[i] + this.buffers[i].duration;
+          }
+          MultipleAudioBuffersSourceNode._cumulativeDurationCache.set(this._cumulativeDurationCacheKey, {
+            cumulativeDurations, bufferCount: this.buffers.length,
+            firstBuffer: this.buffers[0], lastBuffer: this.buffers.at(-1)
+          });
+          return cumulativeDurations;
         }
 
         start(when=0, offset=0, duration=undefined) {
@@ -2628,19 +2635,19 @@
           if (end <= offset) {
             return;
           }
-          let prefix = this._prefix();
-          // prefix[i + 1] > offset となる最初のiを二分探索する
+          let cumulativeDurations = this._cumulativeDurations();
+          // cumulativeDurations[i + 1] > offset となる最初のiを二分探索する
           let lo = 0, hi = this.buffers.length;
           while (lo < hi) {
             let mid = (lo + hi) >> 1;
-            if (prefix[mid + 1] > offset) {
+            if (cumulativeDurations[mid + 1] > offset) {
               hi = mid;
             } else {
               lo = mid + 1;
             }
           }
-          for (let i = lo; i < this.buffers.length && prefix[i] < end; i++) {
-            let bufferStart = prefix[i];
+          for (let i = lo; i < this.buffers.length && cumulativeDurations[i] < end; i++) {
+            let bufferStart = cumulativeDurations[i];
             let startOffset = Math.max(0, offset - bufferStart);
             let playDuration = Math.min(this.buffers[i].duration - startOffset, end - Math.max(offset, bufferStart));
             if (playDuration <= 0) {
