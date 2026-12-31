@@ -5776,8 +5776,8 @@
             if (audioConfig.supported) {
               this.audioEncoder.configure(audioConfig.config);
               state.audioEnabled = true;
-            } else {
-              console.warn("AudioEncoder (AAC) is not supported; encoding without audio.");
+            } else if (this.layers.flat().some((src)=>src.hasAudio())) {
+              throw new Error("この環境では音声エンコーダ（AAC）が使えません。");
             }
             // decodeReady完了後に音声バッファを準備する（並行実行すると
             // デコーダ未生成のまま空バッファがキャッシュされる）
