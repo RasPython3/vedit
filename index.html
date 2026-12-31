@@ -5532,10 +5532,6 @@
             await this.writeEncodeChunkGroup(state, "video", videoEntries);
             await this.writeEncodeChunkGroup(state, "audio", audioEntries);
             state.nextSegment += 1;
-            let progress = document.querySelector("pop-up#encoding progress");
-            if (progress) {
-              progress.value = Math.max(progress.value, Math.min(state.totalFrames, state.nextSegment * state.segmentFrames));
-            }
             this.checkEncodeState(state);
           }
         }
@@ -6059,6 +6055,7 @@
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").addEventListener("repeatEvent", ()=>{
               popup.querySelectorAll("svg g.src").forEach((g)=>{
                 g.style.display = "none";
+            progress.value = totalFrames;
               });
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
               popup.querySelector("svg animateTransform[name=\"hook-anime\"]").onrepeat = undefined;
