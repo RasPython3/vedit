@@ -3726,19 +3726,15 @@
           label = document.createElement("label");
           label.innerText = "フォント";
           label.setAttribute("for", "font-family");
-          let fontFamily = document.createElement("input");
+          let fontFamily = document.createElement("select");
           fontFamily.setAttribute("name", "font-family");
-          fontFamily.setAttribute("type", "text");
-          fontFamily.setAttribute("placeholder", "auto");
-          fontFamily.setAttribute("list", "font-family-list-" + this.id);
-          let fontFamilyList = document.createElement("datalist");
-          fontFamilyList.setAttribute("id", "font-family-list-" + this.id);
-          fontFamilyList.append(...["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "Noto Sans JP", "Noto Serif JP", "Hiragino Sans", "Hiragino Mincho ProN", "Yu Gothic", "Yu Mincho", "Meiryo", "MS PGothic", "MS PMincho", "Arial", "Times New Roman", "Courier New", "Georgia", "Verdana"].map((name)=>{
+          fontFamily.append(...["auto", "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "Noto Sans JP", "Noto Serif JP", "Hiragino Sans", "Hiragino Mincho ProN", "Yu Gothic", "Yu Mincho", "Meiryo", "MS PGothic", "MS PMincho", "Arial", "Times New Roman", "Courier New", "Georgia", "Verdana"].map((name)=>{
             let el = document.createElement("option");
             el.setAttribute("value", name);
+            el.innerText = name;
             return el;
           }));
-          div.append(label, fontFamily, fontFamilyList);
+          div.append(label, fontFamily);
           this.__detail.appendChild(div);
 
           div = document.createElement("div");
@@ -3803,23 +3799,24 @@
 
           text.addEventListener("input", (e)=>{this.options[0].text = e.target.value;});
           let loadLocalFonts = async ()=>{
-            if (!window.queryLocalFonts || fontFamilyList.dataset.localFontsLoaded || fontFamilyList.dataset.localFontsLoading) {
+            if (!window.queryLocalFonts || fontFamily.dataset.localFontsLoaded || fontFamily.dataset.localFontsLoading) {
               return;
             }
-            fontFamilyList.dataset.localFontsLoading = "true";
+            fontFamily.dataset.localFontsLoading = "true";
             try {
               TextSource.localFontFamilies ??= window.queryLocalFonts().then((fonts)=>[...new Set(fonts.map((font)=>font.family).filter(Boolean))].sort((a, b)=>a.localeCompare(b)));
-              let existing = new Set([...fontFamilyList.options].map((option)=>option.value));
-              fontFamilyList.append(...(await TextSource.localFontFamilies).filter((name)=>!existing.has(name)).map((name)=>{
+              let existing = new Set([...fontFamily.options].map((option)=>option.value));
+              fontFamily.append(...(await TextSource.localFontFamilies).filter((name)=>!existing.has(name)).map((name)=>{
                 let el = document.createElement("option");
                 el.setAttribute("value", name);
+                el.innerText = name;
                 return el;
               }));
-              fontFamilyList.dataset.localFontsLoaded = "true";
+              fontFamily.dataset.localFontsLoaded = "true";
             } catch {
               delete TextSource.localFontFamilies;
             } finally {
-              delete fontFamilyList.dataset.localFontsLoading;
+              delete fontFamily.dataset.localFontsLoading;
             }
           };
           fontFamily.addEventListener("focus", loadLocalFonts);
@@ -3847,6 +3844,12 @@
               this.setTitle(e.value);
               this.calcAll();
             } else if (e.key == "fontFamily") {
+              if (![...fontFamily.options].some((option)=>option.value == e.value)) {
+                let el = document.createElement("option");
+                el.setAttribute("value", e.value);
+                el.innerText = e.value;
+                fontFamily.appendChild(el);
+              }
               fontFamily.value = this.__preview.style.fontFamily = e.value;
               this.calcAll();
             } else if (e.key == "fontSize") {
