@@ -2590,7 +2590,6 @@
           this._destinations = [];
           this._started = false;
           this._pendingStop = undefined;
-          this._currentNode = undefined;
         }
 
         connect(...args) {
@@ -2606,10 +2605,6 @@
             this._destinations = this._destinations.filter((dest)=>dest[0] != args[0]);
           }
           this.sourceNodes.forEach((node)=>node.disconnect(...args));
-        }
-
-        get currentNode() {
-          return this._currentNode;
         }
 
         _prefix() {
@@ -2659,9 +2654,6 @@
             });
             this._destinations.forEach((dest)=>node.connect(...dest));
             node.start(when + Math.max(0, bufferStart - offset), startOffset, playDuration);
-            if (this._currentNode == undefined) {
-              this._currentNode = node;
-            }
             this.sourceNodes.push(node);
           }
           if (this._pendingStop != undefined) {
@@ -3271,7 +3263,6 @@
               try { audioData.close(); } catch {}
             }
             this.audioDatas = [];
-            this.audioBuffers = buffers;
             return buffers;
           })();
           this.__audioBuffersPromise = promise;
@@ -3342,8 +3333,6 @@
         }
         hasAudio() {
           return true;
-        }
-        async decodeReady() {
         }
         async getAudioBuffers() {
           return this.audioBuffer ? [this.audioBuffer] : [];
@@ -3513,14 +3502,6 @@
           text.addEventListener("input", (e)=>{this.options[0].text = e.target.value;});
 
           this.options[0].redraw();
-        }
-        async getAudioNode(ctx) {
-          return new AudioBufferSourceNode(
-            ctx,
-            {
-              buffer: this.audioBuffer
-            }
-          );
         }
       }
 
