@@ -5541,9 +5541,7 @@
                 duration += offset;
                 offset = 0;
               }
-              // 素材の種類によらずgetAudioNode(ctx)経由でノードを作る
-              // （AudioBufferでないソースでも使えるようにするため。
-              //  ノードはこの区間のOfflineAudioContext専用に毎回作り直す）
+              // AudioBufferでないソースでも使えるようgetAudioNode(ctx)経由で作る
               let node = await src.getAudioNode(audioCtx);
               node.connect(layerNode);
               if (AudioBufferSourceNode.prototype.isPrototypeOf(node)) {
@@ -5782,7 +5780,6 @@
               timings.push(timing);
               handlingSources.push(new Map());
             }
-            // Sinkを開いて ftyp → free(moov予約) → mdatヘッダ を書く
             state.sink = await this.openEncodeSink(file);
             state.reserve = this.estimateMoovReserve(state);
             let ftyp = new Uint8Array([0, 0, 0, 24, ...[..."ftypmp42"].map((ch)=>ch.charCodeAt(0)), 0, 0, 0, 0, ...[..."isommp42"].map((ch)=>ch.charCodeAt(0))]);
