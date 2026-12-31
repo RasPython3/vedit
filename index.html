@@ -2576,74 +2576,104 @@
       }
 
       class MultipleAudioBuffersSourceNode extends AudioBufferSourceNode {
+        // buffers配列ごとの累積duration。同じ配列を使い回す区間レンダリングで
+        // 毎回先頭から走査しないためのキャッシュ（配列は不変である前提）
+        static _prefixCache = new WeakMap();
         constructor(context, buffers, options={}) {
           super(context, {...options, buffer: null});
-          /*this.outputNode = new GainNode(context, {
-            gain: 1,
-            channelCount: options.channelCount,
-            channelCountMode: options.channelCountMode,
-            channelInterpretation: options.channelInterpretation
-          });*/
-          this.buffers = [];
+          // 子ノードはstart()で重なる範囲だけ作る。コンストラクタで全バッファ分の
+          // ノードを作ると、区間ごとにgetAudioNode()する長編で
+          // バッファ数×区間数のノード構築になるため
+          this.buffers = buffers;
+          this._options = options;
           this.sourceNodes = [];
-          for (let buffer of buffers) {
-            let node = new AudioBufferSourceNode(context, {
-              ...options,
-              buffer: buffer,
-            });
-            //node.connect(this.outputNode);
-            this.sourceNodes.push(node);
-            this.buffers.push(buffer);
-          }
-
-          //this.connect = this.outputNode.connect.bind(this);
-          //this.disconnect = this.outputNode.disconnect.bind(this);
-
+          this._destinations = [];
+          this._started = false;
+          this._pendingStop = undefined;
           this._currentNode = undefined;
-          this._startTime = undefined
         }
 
         connect(...args) {
+          this._destinations.push(args);
           this.sourceNodes.forEach((node)=>node.connect(...args));
+          return args[0];
         }
 
         disconnect(...args) {
+          if (args.length == 0) {
+            this._destinations = [];
+          } else {
+            this._destinations = this._destinations.filter((dest)=>dest[0] != args[0]);
+          }
           this.sourceNodes.forEach((node)=>node.disconnect(...args));
         }
 
         get currentNode() {
-          if (this._startTime != undefined) {
-            var timeOffset = 0;
+          return this._currentNode;
+        }
+
+        _prefix() {
+          let prefix = MultipleAudioBuffersSourceNode._prefixCache.get(this.buffers);
+          if (!prefix) {
+            prefix = new Float64Array(this.buffers.length + 1);
+            for (let i = 0; i < this.buffers.length; i++) {
+              prefix[i + 1] = prefix[i] + this.buffers[i].duration;
+            }
+            MultipleAudioBuffersSourceNode._prefixCache.set(this.buffers, prefix);
           }
+          return prefix;
         }
 
         start(when=0, offset=0, duration=undefined) {
-          this._currentNode = undefined;
-          let remaining = duration;
-          let timeOffset = 0;
-          for (let node of this.sourceNodes) {
-            let bufferDuration = node.buffer.duration;
-            if (remaining != undefined && remaining <= 0) {
-              break;
+          if (this._started) {
+            throw new DOMException("cannot call start more than once", "InvalidStateError");
+          }
+          this._started = true;
+          let end = duration == undefined ? Infinity : offset + duration;
+          if (end <= offset) {
+            return;
+          }
+          let prefix = this._prefix();
+          // prefix[i + 1] > offset となる最初のiを二分探索する
+          let lo = 0, hi = this.buffers.length;
+          while (lo < hi) {
+            let mid = (lo + hi) >> 1;
+            if (prefix[mid + 1] > offset) {
+              hi = mid;
+            } else {
+              lo = mid + 1;
             }
-            if (offset < timeOffset + bufferDuration) {
-              if (this._currentNode == undefined) {
-                this._currentNode = node;
-              }
-              let startOffset = Math.max(0, offset - timeOffset);
-              let playDuration = Math.min(bufferDuration - startOffset, remaining == undefined ? bufferDuration - startOffset : remaining);
-              if (playDuration > 0) {
-                node.start(when + Math.max(0, timeOffset - offset), startOffset, playDuration);
-                if (remaining != undefined) {
-                  remaining -= playDuration;
-                }
-              }
+          }
+          for (let i = lo; i < this.buffers.length && prefix[i] < end; i++) {
+            let bufferStart = prefix[i];
+            let startOffset = Math.max(0, offset - bufferStart);
+            let playDuration = Math.min(this.buffers[i].duration - startOffset, end - Math.max(offset, bufferStart));
+            if (playDuration <= 0) {
+              continue;
             }
-            timeOffset += bufferDuration;
+            let node = new AudioBufferSourceNode(this.context, {
+              ...this._options,
+              buffer: this.buffers[i],
+              playbackRate: this.playbackRate.value,
+              detune: this.detune.value,
+            });
+            this._destinations.forEach((dest)=>node.connect(...dest));
+            node.start(when + Math.max(0, bufferStart - offset), startOffset, playDuration);
+            if (this._currentNode == undefined) {
+              this._currentNode = node;
+            }
+            this.sourceNodes.push(node);
+          }
+          if (this._pendingStop != undefined) {
+            this.stop(this._pendingStop);
           }
         }
 
         stop(when=0) {
+          if (!this._started) {
+            this._pendingStop = when;
+            return;
+          }
           for (let node of this.sourceNodes) {
             try {
               node.stop(when);
@@ -5384,7 +5414,7 @@
             let layerNode = new GainNode(audioCtx, {gain: layer.volume != undefined ? layer.volume : 1.0});
             layerNode.connect(audioCtx.destination);
             for (let src of layer) {
-              if (!src.hasAudio() || !src.getAudioBuffers) {
+              if (!src.hasAudio()) {
                 continue;
               }
               let frames = src.options[0].frames;
@@ -5397,25 +5427,33 @@
               // 現行セマンティクス保存: playbackRate=1、src volume未適用
               let sourceStart = span[0] / unit + (timelineStart - frames[0] / unit);
               let sourceEnd = sourceStart + (timelineEnd - timelineStart);
-              let buffers = await src.getAudioBuffers();
-              let bufferStart = 0;
-              for (let buffer of buffers) {
-                let bufferEnd = bufferStart + buffer.length / buffer.sampleRate;
-                let overlapStart = Math.max(sourceStart, bufferStart);
-                let overlapEnd = Math.min(sourceEnd, bufferEnd);
-                if (overlapEnd > overlapStart) {
-                  let node = new AudioBufferSourceNode(audioCtx, {buffer});
-                  node.connect(layerNode);
-                  node.start(
-                    timelineStart - segStartSec + (overlapStart - sourceStart),
-                    overlapStart - bufferStart,
-                    overlapEnd - overlapStart
-                  );
-                }
-                bufferStart = bufferEnd;
-                if (bufferStart >= sourceEnd) {
-                  break;
-                }
+              if (sourceEnd <= 0) {
+                continue;
+              }
+              // AudioBufferSourceNode.start()は負のoffsetで例外になるため、
+              // 素材先頭より前は開始時刻を遅らせて無音区間にする
+              let when = timelineStart - segStartSec;
+              let offset = sourceStart;
+              let duration = timelineEnd - timelineStart;
+              if (offset < 0) {
+                when -= offset;
+                duration += offset;
+                offset = 0;
+              }
+              // 素材の種類によらずgetAudioNode(ctx)経由でノードを作る
+              // （AudioBufferでないソースでも使えるようにするため。
+              //  ノードはこの区間のOfflineAudioContext専用に毎回作り直す）
+              let node = await src.getAudioNode(audioCtx);
+              node.connect(layerNode);
+              if (AudioBufferSourceNode.prototype.isPrototypeOf(node)) {
+                node.start(when, offset, duration);
+              } else if (AudioScheduledSourceNode.prototype.isPrototypeOf(node)) {
+                // offsetで途中から再生できないソースは区間頭から開始する
+                // （位相やエンベロープは区間ごとにリセットされる）
+                node.start(when);
+                node.stop(when + duration);
+              } else {
+                console.warn("unsupported AudioNode instance:", node);
               }
             }
           }
