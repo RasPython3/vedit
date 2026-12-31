@@ -5640,7 +5640,7 @@
           }
         }
 
-        async encode(file) {
+        async encode(file, options={}) {
           if (this.__encoding) {
             await Prompts.showError("すでにエンコード中です。");
             return;
@@ -5659,6 +5659,13 @@
             });
             popup.querySelector("svg animateTransform[name=\"hook-anime\"]").parentNode.style.display = "none";
             popup.activate();
+            this.encoderOptions = {
+              format: options.format || "mp4",
+              codecs: {
+                audio: (options.codecs || {}).audio || "aac",
+                video: (options.codecs || {}).video || "avc1"
+              }
+            };
             this.videoEncoderMetadata = {};
             this.audioEncoderMetadata = {};
             let maxFrame = Math.max(...this.layers.flatMap((layer)=>layer.map((src)=>src.options.at(-1).frames[1])));
