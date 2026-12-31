@@ -6163,7 +6163,9 @@
             try { chunk.close(); } catch {}
             return;
           }
-          let segment = Math.min(state.segmentCount - 1, Math.floor(state.videoReceived / state.segmentFrames));
+          // 区間は到着順カウントでなくtimestampで決める（フレーム欠落でずれない。音声側と同じ）
+          let frameIndex = Math.round(chunk.timestamp * this.fps.video / 1000000);
+          let segment = Math.max(0, Math.min(state.segmentCount - 1, Math.floor(frameIndex / state.segmentFrames)));
           state.videoReceived += 1;
           state.pendingVideo.push({chunk, segment});
           for (let i = this.generatedVideoFrames.length - 1; i >= 0; i--) {
