@@ -5091,8 +5091,6 @@
             '<svg viewBox="0 0 256 256" width="256px" height="256px" xmlns="http://www.w3.org/2000/svg" xmlns:bx="https://boxy-svg.com"><defs></defs><path style="fill: rgb(0, 106, 255);" d="M 120 0 C 120 66.274 66.274 120 0 120 C -66.274 120 -120 66.274 -120 0 C -120 -21.861 -114.154 -42.357 -103.94 -60.01 L -83.152 -48.008 C -91.323 -33.886 -96 -17.489 -96 0 C -96 53.019 -53.019 96 0 96 C 53.019 96 96 53.019 96 0 C 96 -53.019 53.019 -96 0 -96 L 0 -120 C 66.274 -120 120 -66.274 120 0 Z" transform="translate(128, 128)"><animateTransform attributeName="transform" dur="1.5s" repeatCount="indefinite" additive="sum" type="rotate" from="0" to="360"></animateTransform></path><path style="fill: rgb(0, 187, 255);" d="M 0.007 80 C -14.567 80 -28.231 76.103 -40 69.294 L -31.998 55.435 C -22.584 60.882 -11.652 64 0.007 64 C 35.353 64 64.007 35.346 64.007 0 L 80.007 0 C 80.007 44.183 44.19 80 0.007 80 Z" bx:origin="0.333372 0" transform="translate(128, 128)"><animateTransform attributeName="transform" dur="1.25s" repeatCount="indefinite" additive="sum" type="rotate" from="360" to="0"></animateTransform></path><path d="M 48.001 0 C 48.001 26.51 26.511 48 0.001 48 C -26.51 48 -48 26.51 -48 0 C -48 -17.765 -38.349 -33.276 -24.004 -41.576 L -8.001 -13.859 C -12.783 -11.092 -16 -5.922 -16 0 C -16 8.837 -8.837 16 0.001 16 C 8.838 16 16.001 8.837 16.001 0 C 16.001 -7.405 10.972 -13.634 4.143 -15.459 L 12.427 -46.376 C 32.914 -40.901 48.001 -22.213 48.001 0 Z" style="fill: rgb(0, 140, 255);" transform="translate(128, 128)" bx:origin="0.500001 0.491407"><animateTransform attributeName="transform" dur="2s" repeatCount="indefinite" additive="sum" type="rotate" from="0" to="360"></animateTransform></path></svg>'
           );
           let svg = popup.body.children[0];
-          let loadStatus = document.createElement("div");
-          popup.body.appendChild(loadStatus);
           popup.activate();
           try {
             let data;
@@ -5110,7 +5108,7 @@
                   new URL("meta.json", this.dir), "meta.json",
                   {mimeType: "application/json", noCache: true,
                    onRetry: (attempt)=>{
-                     loadStatus.textContent = "meta.json を再取得中... (" + attempt + "回目失敗)";
+                     console.log("meta.json を再取得中... (" + attempt + "回目失敗)");
                    }});
                 data = JSON.parse(response, (key, value)=>{
                   if (Object.isPrototypeOf(value) && value.as == "OptionValue") {
@@ -5166,8 +5164,8 @@
                   while (queue.length > 0 && !loadError) {
                     let path = queue.shift();
                     let name = path.split("/").at(-1);
-                    loadStatus.textContent = "素材を読み込み中... "
-                      + done + "/" + paths.length + "件: " + name;
+                    console.log("素材を読み込み中... "
+                      + done + "/" + paths.length + "件: " + name);
                     let fetched;
                     try {
                       fetched = await this.fetchDemoResource(
@@ -5175,15 +5173,15 @@
                       {responseType: "arraybuffer",
                        onProgress: (loaded, total)=>{
                          if (total > 0) {
-                           loadStatus.textContent = "素材を読み込み中... "
+                           console.log("素材を読み込み中... "
                              + done + "/" + paths.length + "件: " + name
-                             + " (" + Math.floor(loaded / total * 100) + "%)";
+                             + " (" + Math.floor(loaded / total * 100) + "%)");
                          }
                        },
                        onRetry: (attempt)=>{
-                         loadStatus.textContent = "素材を再取得中... "
+                         console.log("素材を再取得中... "
                            + done + "/" + paths.length + "件: " + name
-                           + " (" + attempt + "回目失敗)";
+                           + " (" + attempt + "回目失敗)");
                        }});
                     } catch (e) {
                       loadError = loadError || e;
@@ -5193,15 +5191,15 @@
                     demoResources.set(path, [response, contentType]);
                     done += 1;
                     progress.value = done;
-                    loadStatus.textContent = "素材を読み込み中... "
-                      + done + "/" + paths.length + "件";
+                    console.log("素材を読み込み中... "
+                      + done + "/" + paths.length + "件");
                   }
                 });
               await Promise.all(workers);
               if (loadError) {
                 throw loadError;
               }
-              loadStatus.textContent = "素材を構築中...";
+              console.log("素材を構築中...");
             }
             for (let {objects} of data.layers) {
               handles.push([]);
@@ -5339,7 +5337,6 @@
           }
           progress.remove();
           svg.remove();
-          loadStatus.remove();
           popup.close();
         }
 
