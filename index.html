@@ -3728,7 +3728,7 @@
           label.setAttribute("for", "font-family");
           let fontFamily = document.createElement("select");
           fontFamily.setAttribute("name", "font-family");
-          fontFamily.append(...["auto", "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "Noto Sans JP", "Noto Serif JP", "Hiragino Sans", "Hiragino Mincho ProN", "Yu Gothic", "Yu Mincho", "Meiryo", "MS PGothic", "MS PMincho", "Arial", "Times New Roman", "Courier New", "Georgia", "Verdana"].map((name)=>{
+          fontFamily.append(...["auto", "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"].map((name)=>{
             let el = document.createElement("option");
             el.setAttribute("value", name);
             el.innerText = name;
