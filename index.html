@@ -4980,11 +4980,8 @@
               error.retryable = retryable;
               reject(error);
             };
-            req.addEventListener("progress", (e)=>{
+            req.addEventListener("progress", ()=>{
               armStallTimer();
-              if (options.onProgress) {
-                options.onProgress(e.loaded, e.lengthComputable ? e.total : 0);
-              }
             });
             req.addEventListener("load", ()=>{
               clearTimeout(stallTimer);
@@ -5171,13 +5168,6 @@
                       fetched = await this.fetchDemoResource(
                       new URL(path, this.dir), name,
                       {responseType: "arraybuffer",
-                       onProgress: (loaded, total)=>{
-                         if (total > 0) {
-                           console.log("素材を読み込み中... "
-                             + done + "/" + paths.length + "件: " + name
-                             + " (" + Math.floor(loaded / total * 100) + "%)");
-                         }
-                       },
                        onRetry: (attempt)=>{
                          console.log("素材を再取得中... "
                            + done + "/" + paths.length + "件: " + name
