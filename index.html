@@ -5206,6 +5206,8 @@
               }
               layerIndex += 1;
             }
+            // handles へ複製済みのため原本は解放する（構築・デコード時の保持を約2倍にしない）
+            demoResources.clear();
             progress.max = size;
             progress.min = 0;
             progress.value = 0;
