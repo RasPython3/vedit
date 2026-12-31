@@ -3214,11 +3214,12 @@
           if (this.__audioBuffersPromise) {
             return this.__audioBuffersPromise;
           }
-          this.__audioBuffersPromise = (async ()=>{
-            let track = this.tracks.find((track)=>track.type=="sound" && track.description!=undefined);
-            if (!track || !this.decoders?.audio) {
-              return [];
-            }
+          let track = this.tracks.find((track)=>track.type=="sound" && track.description!=undefined);
+          if (!track || !this.decoders?.audio) {
+            // デコーダ未生成時の空結果をキャッシュしない（decodeReady後の再試行で復旧できるように）
+            return [];
+          }
+          let promise = (async ()=>{
             this.audioDatas = [];
             for (let chunk of track.chunks) {
               this.decoders.audio.decode(chunk);
@@ -3243,7 +3244,14 @@
             this.audioBuffers = buffers;
             return buffers;
           })();
-          return this.__audioBuffersPromise;
+          this.__audioBuffersPromise = promise;
+          // 失敗をキャッシュしない（次回encodeで再試行できるように）
+          promise.catch(()=>{
+            if (this.__audioBuffersPromise == promise) {
+              this.__audioBuffersPromise = undefined;
+            }
+          });
+          return promise;
         }
         async getAudioNode(ctx) {
           return new MultipleAudioBuffersSourceNode(
