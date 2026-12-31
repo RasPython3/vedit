@@ -5635,7 +5635,6 @@
                 }
               } catch (e) {
                 // 候補が不正な組み合わせだとrejectしうるので次の候補へ
-                console.warn("VideoEncoder config candidate rejected:", candidate, e);
               }
             }
             if (!videoConfig) {
@@ -6506,7 +6505,6 @@
               }
             } else {
               // 予約超過: moovを末尾に書く（faststartでなくなるが完成させる）
-              console.warn("moov exceeds reserve:", moov.length, state.reserve);
               await state.sink.write(moov);
               await Prompts.showWarn("メタデータが予約領域を超えたため、faststartなしで書き出しました。");
             }
