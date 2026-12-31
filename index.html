@@ -5056,9 +5056,6 @@
               }
               console.warn(e.message + "、" + delay + "ms後にリトライします ("
                 + attempt + "/" + DEMO_LOAD_CONFIG.maxAttempts + ")");
-              if (options.onRetry) {
-                options.onRetry(attempt, e);
-              }
               await new Promise((resolve)=>setTimeout(resolve, delay));
               delay = Math.min(delay * DEMO_LOAD_CONFIG.retryDelayFactor,
                 DEMO_LOAD_CONFIG.maxRetryDelayMs);
@@ -5103,10 +5100,7 @@
               } else {
                 let {response} = await this.fetchDemoResource(
                   new URL("meta.json", this.dir), "meta.json",
-                  {mimeType: "application/json", noCache: true,
-                   onRetry: (attempt)=>{
-                     console.log("meta.json を再取得中... (" + attempt + "回目失敗)");
-                   }});
+                  {mimeType: "application/json", noCache: true});
                 data = JSON.parse(response, (key, value)=>{
                   if (Object.isPrototypeOf(value) && value.as == "OptionValue") {
                     return new OptionValue(value);
@@ -5161,18 +5155,12 @@
                   while (queue.length > 0 && !loadError) {
                     let path = queue.shift();
                     let name = path.split("/").at(-1);
-                    console.log("素材を読み込み中... "
-                      + done + "/" + paths.length + "件: " + name);
+                    console.log("素材を読み込み中...: " + name);
                     let fetched;
                     try {
                       fetched = await this.fetchDemoResource(
                       new URL(path, this.dir), name,
-                      {responseType: "arraybuffer",
-                       onRetry: (attempt)=>{
-                         console.log("素材を再取得中... "
-                           + done + "/" + paths.length + "件: " + name
-                           + " (" + attempt + "回目失敗)");
-                       }});
+                      {responseType: "arraybuffer"});
                     } catch (e) {
                       loadError = loadError || e;
                       break;
