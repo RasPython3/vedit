@@ -3760,6 +3760,21 @@
 
           div = document.createElement("div");
           label = document.createElement("label");
+          label.innerText = "フォント";
+          label.setAttribute("for", "font-family");
+          let fontFamily = document.createElement("select");
+          fontFamily.setAttribute("name", "font-family");
+          fontFamily.append(...["auto", "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"].map((name)=>{
+            let el = document.createElement("option");
+            el.setAttribute("value", name);
+            el.innerText = name;
+            return el;
+          }));
+          div.append(label, fontFamily);
+          this.__detail.appendChild(div);
+
+          div = document.createElement("div");
+          label = document.createElement("label");
           label.innerText = "フォントサイズ";
           label.setAttribute("for", "font-size");
           let size = document.createElement("transitional-input");
@@ -3819,14 +3834,37 @@
           this.__detail.appendChild(div); */
 
           text.addEventListener("input", (e)=>{this.options[0].text = e.target.value;});
-          //fontFamily.addEventListener("change", (e)=>{this.options[0].fontFamily = e.target.value;});
-          size.begin.addEventListener("change", (e)=>{this.options[0].fontSize.begin = e.target.value;});
-          size.end.addEventListener("change", (e)=>{this.options[0].fontSize.end = e.target.value;});
+          let loadLocalFonts = async ()=>{
+            if (!window.queryLocalFonts || fontFamily.dataset.localFontsLoaded || fontFamily.dataset.localFontsLoading) {
+              return;
+            }
+            fontFamily.dataset.localFontsLoading = "true";
+            try {
+              TextSource.localFontFamilies ??= window.queryLocalFonts().then((fonts)=>[...new Set(fonts.map((font)=>font.family).filter(Boolean))].sort((a, b)=>a.localeCompare(b)));
+              let existing = new Set([...fontFamily.options].map((option)=>option.value));
+              fontFamily.append(...(await TextSource.localFontFamilies).filter((name)=>!existing.has(name)).map((name)=>{
+                let el = document.createElement("option");
+                el.setAttribute("value", name);
+                el.innerText = name;
+                return el;
+              }));
+              fontFamily.dataset.localFontsLoaded = "true";
+            } catch {
+              delete TextSource.localFontFamilies;
+            } finally {
+              delete fontFamily.dataset.localFontsLoading;
+            }
+          };
+          fontFamily.addEventListener("focus", loadLocalFonts);
+          fontFamily.addEventListener("click", loadLocalFonts);
+          fontFamily.addEventListener("input", (e)=>{this.options[0].fontFamily = e.target.value;});
+          size.begin.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontSize.begin = e.target.value;}});
+          size.end.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontSize.end = e.target.value;}});
           //fontStyle.addEventListener("change", (e)=>{this.options[0].fontStyle = e.target.value;});
-          weight.addEventListener("change", (e)=>{this.options[0].fontWeight = e.target.value;});
-          lineSpacing.addEventListener("change", (e)=>{this.options[0].lineSpacing = parseFloat(e.target.value);});
-          color.begin.addEventListener("change", (e)=>{[this.options[0].colorR.begin, this.options[0].colorG.begin, this.options[0].colorB.begin] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
-          color.end.addEventListener("change", (e)=>{[this.options[0].colorR.end, this.options[0].colorG.end, this.options[0].colorB.end] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
+          weight.addEventListener("input", (e)=>{if (e.target.value !== "") {this.options[0].fontWeight = e.target.value;}});
+          lineSpacing.addEventListener("input", (e)=>{let value = parseFloat(e.target.value); if (isFinite(value)) {this.options[0].lineSpacing = value;}});
+          color.begin.addEventListener("input", (e)=>{[this.options[0].colorR.begin, this.options[0].colorG.begin, this.options[0].colorB.begin] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
+          color.end.addEventListener("input", (e)=>{[this.options[0].colorR.end, this.options[0].colorG.end, this.options[0].colorB.end] = e.target.value.match(/[0-9a-fA-F]{2}/g).map((m)=>parseInt(m, 16));});
 
           this.options[0].addEventListener("change", (e)=>{
             /* text: text,
@@ -3841,9 +3879,16 @@
               this.__preview.children[0].innerText = this.__preview.children[1].innerText = e.value;
               this.setTitle(e.value);
               this.calcAll();
-            /*} else if (e.key == "fontFamily") {
-              fontFamily.value = this.__preview.style.fontFamily = e.value;
-              this.calcAll();*/
+            } else if (e.key == "fontFamily") {
+              if (![...fontFamily.options].some((option)=>option.value == e.value)) {
+                let el = document.createElement("option");
+                el.setAttribute("value", e.value);
+                el.innerText = e.value;
+                fontFamily.appendChild(el);
+              }
+              fontFamily.value = e.value;
+              this.__preview.style.fontFamily = e.value;
+              this.calcAll();
             } else if (e.key == "fontSize") {
               size.begin.value = e.value.begin;
               size.end.value = e.value.end;
@@ -3872,6 +3917,7 @@
           let text = document.createElementNS("http://www.w3.org/2000/svg", "text");
           text.innerHTML = "<tspan>" + this.options[0].text.split(/\n/g).join(`</tspan><tspan x=\"0\" dy=\"${(this.options[0].lineSpacing || 0) + 1}em\">`) + "</tspan>";
           text.setAttribute("dominant-baseline", "text-before-edge");
+          text.style.fontFamily = this.options[0].fontFamily;
           text.style.fontWeight = this.options[0].fontWeight;
           this.__svg.appendChild(text);
           this.__svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
