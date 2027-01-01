@@ -3183,14 +3183,14 @@
         }
         async getFrame(frame) {
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
-          if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
+          if (this.decodedFrame.video < 0 || frame * 1000 < (this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale) {
             await this.decoders.video.flush();
             this.frames.video.forEach((i)=>i.close());
             this.frames.video = [];
             this.__curVideoChunk = 0;
             this.decodedFrame.video = 0;
           }
-          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
+          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
             let chunk = track.chunks.at(this.__curVideoChunk);
             this.__curVideoChunk += 1;
             if (chunk) {
@@ -3202,7 +3202,7 @@
               await this.decoders.video.flush();
             }
           }
-          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video) / this.options[0].timeScale < frame * 1000) {
+          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale < frame * 1000) {
             for (let i of this.frames.video.splice(0, 1)) {
               this.decodedFrame.video += i.duration * main.fps.video / 1000;
               i.close();
