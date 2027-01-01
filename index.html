@@ -2095,7 +2095,10 @@
         static check(file) {
           return false;
         }
-        constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
+        get sourceType() {
+          return SOURCE_TYPES.UNKNOWN;
+        }
+        constructor(file, path, format, options={}) {
           options = options;
           super();
           this.id = undefined;
@@ -2106,9 +2109,8 @@
           this.file = file;
           this.path = path;
           this.format = format;
-          this.__type = type;
           let el = document.createElement("src-obj");
-          el.setAttribute("type", SOURCE_TYPE_TEXTS[type]);
+          el.setAttribute("type", SOURCE_TYPE_TEXTS[this.sourceType]);
           el.srcObj = this;
           let detail = document.createElement("div");
           this.__el = el;
@@ -2140,7 +2142,7 @@
           this.__el.setAttribute("name", title.replace(/\s/g, " "));
         }
         get type() {
-          return this.__type;
+          return this.sourceType;
         }
         get sourceElement() {
           return this.__el;
@@ -2244,8 +2246,8 @@
       }
 
       class VisibleSourceBase extends SourceBase {
-        constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
-          super(file, path, format, type, options);
+        constructor(file, path, format, options={}) {
+          super(file, path, format, options);
           this.width = 0;
           this.height = 0;
           this.aspect = {begin:1, end:1};
@@ -2654,8 +2656,11 @@
         static check(file) {
           return file.type.startsWith("video/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.VIDEO;
+        }
         constructor(file, path, arrayBuffer, format="mp4") {
-          super(file, path, format, SOURCE_TYPES.VIDEO);
+          super(file, path, format);
           this.arrayBuffer = arrayBuffer;
           this.options.forEach((option)=>{
             let addition = {
@@ -3178,14 +3183,14 @@
         }
         async getFrame(frame) {
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
-          if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
+          if (this.decodedFrame.video < 0 || frame * 1000 < (this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale) {
             await this.decoders.video.flush();
             this.frames.video.forEach((i)=>i.close());
             this.frames.video = [];
             this.__curVideoChunk = 0;
             this.decodedFrame.video = 0;
           }
-          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
+          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
             let chunk = track.chunks.at(this.__curVideoChunk);
             this.__curVideoChunk += 1;
             if (chunk) {
@@ -3197,7 +3202,7 @@
               await this.decoders.video.flush();
             }
           }
-          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video) / this.options[0].timeScale < frame * 1000) {
+          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale < frame * 1000) {
             for (let i of this.frames.video.splice(0, 1)) {
               this.decodedFrame.video += i.duration * main.fps.video / 1000;
               i.close();
@@ -3263,8 +3268,11 @@
         static check(file) {
           return file.type.startsWith("audio/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.AUDIO;
+        }
         constructor(file, path, audioBuffer, format="wav") {
-          super(file, path, format, SOURCE_TYPES.AUDIO);
+          super(file, path, format);
           this.audioBuffer = audioBuffer;
           if (audioBuffer) {
             this.options[0].span = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
@@ -3327,8 +3335,11 @@
         static check(file) {
           return false;
         }
+        get sourceType() {
+          return SOURCE_TYPES.VOICEVOX;
+        }
         constructor(endpoint="http://localhost:50021") {
-          super(null, null, null, SOURCE_TYPES.VOICEVOX);
+          super(null, null, null, null);
           this.endpoint = endpoint;
           this.speakerCache = new Map();
           this.aborter = new AbortController();
@@ -3479,8 +3490,11 @@
         static check(file) {
           return file.type.startsWith("image/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.IMAGE;
+        }
         constructor(file, path, format) {
-          super(file, path, format, SOURCE_TYPES.IMAGE);
+          super(file, path, format);
           this.options[0].span = [0, Math.ceil(1000 * main.fps.video)];
           if (format == "svg") {
             this.__svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -3581,8 +3595,11 @@
         static check(file) {
           return false;
         }
+        get sourceType() {
+          return SOURCE_TYPES.TEXT;
+        }
         constructor(text) {
-          super({name: text}, undefined, "", SOURCE_TYPES.TEXT);
+          super({name: text}, undefined, "");
           this.options[0].text = text;
           this.__preview = document.createElement("div");
           this.__preview.setAttribute("class", "text");
@@ -3818,8 +3835,11 @@
               return EffectBase;
           }
         }
+        get sourceType() {
+          return SOURCE_TYPES.EFFECT;
+        }
         constructor(name="none", displayName="<none>", options={}) {
-          super({name:`エフェクト[${displayName || name}]`}, undefined, "", SOURCE_TYPES.EFFECT, options);
+          super({name:`エフェクト[${displayName || name}]`}, undefined, "", options);
           this._effectName = name;
           this.options.forEach((option)=>{
             let addition = {
@@ -4812,7 +4832,7 @@
               for (let effect of src.options[0].effects) {
                 effect.preparePreview(src.previewElement, src.options[0]);
               }
-              if (src.type == SOURCE_TYPES.VIDEO || src.type == SOURCE_TYPES.AUDIO) {
+              if (src.type == SOURCE_TYPES.VIDEO || src.type == SOURCE_TYPES.AUDIO || src.hasAudio()) {
                 //src.previewElement.playbackRate /= 4;
                 callbacks.start = async (src, frame)=>{
                   src.previewElement.currentTime = ((src.options[0].span[0] + frame / src.options[0].timeScale) / this.fps.video) / 1000;
