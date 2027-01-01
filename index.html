@@ -1389,7 +1389,7 @@
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 e.target.parentNode.parentNode.close();
-                if (!main.encode) {
+                if (!main.demo) {
                   showSaveFilePicker().then((file)=>main.encode(file));
                 } else {
                   main.encode(null);
