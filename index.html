@@ -3338,11 +3338,12 @@
         get sourceType() {
           return SOURCE_TYPES.VOICEVOX;
         }
-        constructor(endpoint="http://localhost:50021") {
+        constructor() {
           super(null, null, null, null);
-          this.endpoint = endpoint;
+          this.endpoints = ["http://localhost:50021", "http://localhost:50202"];
           this.speakerCache = new Map();
           this.aborter = new AbortController();
+          this._setupComplete = false;
           this.options.forEach((option)=>{
             let addition = {
               speakerId: null,
@@ -3374,9 +3375,9 @@
           });
           this._setupDetail();
         }
-        async callEndpoint(path, options={}, asJSON=false) {
+        async callEndpoint(endpoint, path, options={}, asJSON=false) {
           let response = await fetch(
-            new URL(path, this.endpoint), {...options, referrerPolicy: 'no-referrer'}
+            new URL(path, endpoint), {...options, referrerPolicy: 'no-referrer'}
           );
           if (asJSON) {
             return await response.json();
@@ -3385,12 +3386,23 @@
           }
         }
         async makeSynthesis() {
+          if (!this._setupComplete || this.options[0].speakerId === null || this.options[0].styleId === null) {
+            return;
+          }
+
           this.aborter.abort();
-          let query = await this.callEndpoint(`/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
+          this.aborter = new AbortController();
+
+          let speaker = this.speakerCache.get(this.options[0].speakerId);
+          if (!speaker) {
+            throw new Error("invalid speaker")
+          }
+
+          let query = await this.callEndpoint(speaker.endpoint, `/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
             method: "POST",
             signal: this.aborter.signal
           }, true);
-          let response = await this.callEndpoint(`/synthesis?speaker=${this.options[0].styleId}`, {
+          let response = await this.callEndpoint(speaker.endpoint, `/synthesis?speaker=${this.options[0].styleId}`, {
             method: "POST",
             body: JSON.stringify(query),
             headers: {
@@ -3415,23 +3427,28 @@
           /*speakerSelect.appendChild(document.createElement("option"));
           speakerSelect.lastElementChild.setAttribute("value", "");
           speakerSelect.lastElementChild.innerText = "選択してください";*/
-          this.callEndpoint("/speakers", {}, true).then((speakers)=>{
-            for (let speaker of speakers) {
-              speaker.info = null;
-              this.speakerCache.set(speaker.speaker_uuid, speaker);
-              let el = document.createElement("option");
-              el.setAttribute("value", speaker.speaker_uuid);
-              el.innerText = speaker.name;
-              speakerSelect.appendChild(el);
-              (async (speaker, el)=>{
-                let info = await this.callEndpoint(`/speaker_info?speaker_uuid=${speaker.speaker_uuid}&resource_format=url`, {}, true);
+          (async ()=>{
+            for (let endpoint of this.endpoints) {
+              let speakers = await this.callEndpoint(endpoint, "/speakers", {}, true);
+              for (let speaker of speakers) {
+                speaker.endpoint = endpoint;
+                speaker.info = null;
+                this.speakerCache.set(speaker.speaker_uuid, speaker);
+                let el = document.createElement("option");
+                el.setAttribute("value", speaker.speaker_uuid);
+                el.innerText = speaker.name;
+                speakerSelect.appendChild(el);
+
+                let info = await this.callEndpoint(endpoint, `/speaker_info?speaker_uuid=${speaker.speaker_uuid}&resource_format=url`, {}, true);
                 speaker.info = info;
-              })(speaker, el);
+              }
+              if (this.options[0].speakerId === null) {
+                this.options[0].speakerId = speakers[0]?.speaker_uuid;
+              }
             }
-            if (this.options[0].speakerId === null) {
-              this.options[0].speakerId = speakers.at(0)?.speaker_uuid || null;
-            }
-          });
+            this._setupComplete = true;
+            await this.makeSynthesis();
+          })();
           div.append(label, speakerSelect);
 
           let styleSelect = document.createElement("select");
@@ -3448,20 +3465,22 @@
           this.options[0].addEventListener("change", (e)=>{
             if (e.key == "speakerId") {
               let speaker = this.speakerCache.get(e.value);
-              speakerSelect.value = e.value;
-              styleSelect.replaceChildren();
-              if (speaker?.styles) {
-                for (let style of speaker.styles) {
-                  let el = document.createElement("option");
-                  el.setAttribute("value", style.id);
-                  el.innerText = style.name;
-                  styleSelect.appendChild(el);
+              if (speaker) {
+                speakerSelect.value = e.value;
+                styleSelect.replaceChildren();
+                if (speaker.styles) {
+                  for (let style of speaker.styles) {
+                    let el = document.createElement("option");
+                    el.setAttribute("value", style.id);
+                    el.innerText = style.name;
+                    styleSelect.appendChild(el);
+                  }
+                  //styleSelect = speaker.styles[0].id;
+                  styleSelect.disabled = false;
+                } else {
+                  /* no style */
+                  styleSelect.disabled = true;
                 }
-                e.target.styleSelect = speaker.styles[0].id;
-                styleSelect.disabled = false;
-              } else {
-                /* no style */
-                styleSelect.disabled = true;
               }
             } else if (e.key == "styleId") {
               styleSelect.value = e.value;
