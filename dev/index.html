@@ -2100,7 +2100,10 @@
         static check(file) {
           return false;
         }
-        constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
+        get sourceType() {
+          return SOURCE_TYPES.UNKNOWN;
+        }
+        constructor(file, path, format, options={}) {
           options = options;
           super();
           this.id = undefined;
@@ -2111,9 +2114,8 @@
           this.file = file;
           this.path = path;
           this.format = format;
-          this.__type = type;
           let el = document.createElement("src-obj");
-          el.setAttribute("type", SOURCE_TYPE_TEXTS[type]);
+          el.setAttribute("type", SOURCE_TYPE_TEXTS[this.sourceType]);
           el.srcObj = this;
           let detail = document.createElement("div");
           this.__el = el;
@@ -2145,7 +2147,7 @@
           this.__el.setAttribute("name", title.replace(/\s/g, " "));
         }
         get type() {
-          return this.__type;
+          return this.sourceType;
         }
         get sourceElement() {
           return this.__el;
@@ -2249,8 +2251,8 @@
       }
 
       class VisibleSourceBase extends SourceBase {
-        constructor(file, path, format, type=SOURCE_TYPES.UNKNOWN, options={}) {
-          super(file, path, format, type, options);
+        constructor(file, path, format, options={}) {
+          super(file, path, format, options);
           this.width = 0;
           this.height = 0;
           this.aspect = {begin:1, end:1};
@@ -2693,8 +2695,11 @@
         static check(file) {
           return file.type.startsWith("video/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.VIDEO;
+        }
         constructor(file, path, arrayBuffer, format="mp4") {
-          super(file, path, format, SOURCE_TYPES.VIDEO);
+          super(file, path, format);
           this.arrayBuffer = arrayBuffer;
           this.options.forEach((option)=>{
             let addition = {
@@ -3219,14 +3224,14 @@
             throw new Error("映像デコーダが使えません: " + this.file.name);
           }
           let track = this.tracks.find((track)=>track.type=="video" && track.description!=undefined);
-          if (this.decodedFrame.video < 0 || frame * 1000 < this.decodedFrame.video / this.options[0].timeScale) {
+          if (this.decodedFrame.video < 0 || frame * 1000 < (this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale) {
             await this.decoders.video.flush();
             this.frames.video.forEach((i)=>i.close());
             this.frames.video = [];
             this.__curVideoChunk = 0;
             this.decodedFrame.video = 0;
           }
-          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
+          while (this.frames.video.reduce((total, i)=>total + (i.duration * main.fps.video / 1000), this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale <= frame * 1000 || (track.chunks.length > this.__curVideoChunk+1 && track.chunks.at(this.__curVideoChunk+1).type != "key")) {
             let chunk = track.chunks.at(this.__curVideoChunk);
             this.__curVideoChunk += 1;
             if (chunk) {
@@ -3238,7 +3243,7 @@
               await this.decoders.video.flush();
             }
           }
-          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video) / this.options[0].timeScale < frame * 1000) {
+          while (this.frames.video.length > 0 && (this.frames.video[0].duration * main.fps.video / 1000 + this.decodedFrame.video - this.options[0].span[0]) / this.options[0].timeScale < frame * 1000) {
             for (let i of this.frames.video.splice(0, 1)) {
               this.decodedFrame.video += i.duration * main.fps.video / 1000;
               i.close();
@@ -3319,8 +3324,11 @@
         static check(file) {
           return file.type.startsWith("audio/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.AUDIO;
+        }
         constructor(file, path, audioBuffer, format="wav") {
-          super(file, path, format, SOURCE_TYPES.AUDIO);
+          super(file, path, format);
           this.audioBuffer = audioBuffer;
           if (audioBuffer) {
             this.options[0].span = [0, Math.ceil(this.audioBuffer.duration * main.fps.audio * 1000)];
@@ -3383,11 +3391,15 @@
         static check(file) {
           return false;
         }
-        constructor(endpoint="http://localhost:50021") {
-          super(null, null, null, SOURCE_TYPES.VOICEVOX);
-          this.endpoint = endpoint;
+        get sourceType() {
+          return SOURCE_TYPES.VOICEVOX;
+        }
+        constructor() {
+          super(null, null, null, null);
+          this.endpoints = ["http://localhost:50021", "http://localhost:50202"];
           this.speakerCache = new Map();
           this.aborter = new AbortController();
+          this._setupComplete = false;
           this.options.forEach((option)=>{
             let addition = {
               speakerId: null,
@@ -3419,9 +3431,9 @@
           });
           this._setupDetail();
         }
-        async callEndpoint(path, options={}, asJSON=false) {
+        async callEndpoint(endpoint, path, options={}, asJSON=false) {
           let response = await fetch(
-            new URL(path, this.endpoint), {...options, referrerPolicy: 'no-referrer'}
+            new URL(path, endpoint), {...options, referrerPolicy: 'no-referrer'}
           );
           if (asJSON) {
             return await response.json();
@@ -3430,13 +3442,23 @@
           }
         }
         async makeSynthesis() {
+          if (!this._setupComplete || this.options[0].speakerId === null || this.options[0].styleId === null) {
+            return;
+          }
+
           this.aborter.abort();
           this.aborter = new AbortController();
-          let query = await this.callEndpoint(`/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
+
+          let speaker = this.speakerCache.get(this.options[0].speakerId);
+          if (!speaker) {
+            throw new Error("invalid speaker")
+          }
+
+          let query = await this.callEndpoint(speaker.endpoint, `/audio_query?speaker=${this.options[0].styleId}&text=${encodeURIComponent(this.options[0].text)}`, {
             method: "POST",
             signal: this.aborter.signal
           }, true);
-          let response = await this.callEndpoint(`/synthesis?speaker=${this.options[0].styleId}`, {
+          let response = await this.callEndpoint(speaker.endpoint, `/synthesis?speaker=${this.options[0].styleId}`, {
             method: "POST",
             body: JSON.stringify(query),
             headers: {
@@ -3461,23 +3483,28 @@
           /*speakerSelect.appendChild(document.createElement("option"));
           speakerSelect.lastElementChild.setAttribute("value", "");
           speakerSelect.lastElementChild.innerText = "選択してください";*/
-          this.callEndpoint("/speakers", {}, true).then((speakers)=>{
-            for (let speaker of speakers) {
-              speaker.info = null;
-              this.speakerCache.set(speaker.speaker_uuid, speaker);
-              let el = document.createElement("option");
-              el.setAttribute("value", speaker.speaker_uuid);
-              el.innerText = speaker.name;
-              speakerSelect.appendChild(el);
-              (async (speaker, el)=>{
-                let info = await this.callEndpoint(`/speaker_info?speaker_uuid=${speaker.speaker_uuid}&resource_format=url`, {}, true);
+          (async ()=>{
+            for (let endpoint of this.endpoints) {
+              let speakers = await this.callEndpoint(endpoint, "/speakers", {}, true);
+              for (let speaker of speakers) {
+                speaker.endpoint = endpoint;
+                speaker.info = null;
+                this.speakerCache.set(speaker.speaker_uuid, speaker);
+                let el = document.createElement("option");
+                el.setAttribute("value", speaker.speaker_uuid);
+                el.innerText = speaker.name;
+                speakerSelect.appendChild(el);
+
+                let info = await this.callEndpoint(endpoint, `/speaker_info?speaker_uuid=${speaker.speaker_uuid}&resource_format=url`, {}, true);
                 speaker.info = info;
-              })(speaker, el);
+              }
+              if (this.options[0].speakerId === null) {
+                this.options[0].speakerId = speakers[0]?.speaker_uuid;
+              }
             }
-            if (this.options[0].speakerId === null) {
-              this.options[0].speakerId = speakers.at(0)?.speaker_uuid || null;
-            }
-          });
+            this._setupComplete = true;
+            await this.makeSynthesis();
+          })();
           div.append(label, speakerSelect);
 
           let styleSelect = document.createElement("select");
@@ -3494,20 +3521,22 @@
           this.options[0].addEventListener("change", (e)=>{
             if (e.key == "speakerId") {
               let speaker = this.speakerCache.get(e.value);
-              speakerSelect.value = e.value;
-              styleSelect.replaceChildren();
-              if (speaker?.styles) {
-                for (let style of speaker.styles) {
-                  let el = document.createElement("option");
-                  el.setAttribute("value", style.id);
-                  el.innerText = style.name;
-                  styleSelect.appendChild(el);
+              if (speaker) {
+                speakerSelect.value = e.value;
+                styleSelect.replaceChildren();
+                if (speaker.styles) {
+                  for (let style of speaker.styles) {
+                    let el = document.createElement("option");
+                    el.setAttribute("value", style.id);
+                    el.innerText = style.name;
+                    styleSelect.appendChild(el);
+                  }
+                  //styleSelect = speaker.styles[0].id;
+                  styleSelect.disabled = false;
+                } else {
+                  /* no style */
+                  styleSelect.disabled = true;
                 }
-                e.target.styleSelect = speaker.styles[0].id;
-                styleSelect.disabled = false;
-              } else {
-                /* no style */
-                styleSelect.disabled = true;
               }
             } else if (e.key == "styleId") {
               styleSelect.value = e.value;
@@ -3528,8 +3557,11 @@
         static check(file) {
           return file.type.startsWith("image/");
         }
+        get sourceType() {
+          return SOURCE_TYPES.IMAGE;
+        }
         constructor(file, path, format) {
-          super(file, path, format, SOURCE_TYPES.IMAGE);
+          super(file, path, format);
           this.options[0].span = [0, Math.ceil(1000 * main.fps.video)];
           if (format == "svg") {
             this.__svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -3630,8 +3662,11 @@
         static check(file) {
           return false;
         }
+        get sourceType() {
+          return SOURCE_TYPES.TEXT;
+        }
         constructor(text) {
-          super({name: text}, undefined, "", SOURCE_TYPES.TEXT);
+          super({name: text}, undefined, "");
           this.options[0].text = text;
           this.__preview = document.createElement("div");
           this.__preview.setAttribute("class", "text");
@@ -3913,8 +3948,11 @@
               return EffectBase;
           }
         }
+        get sourceType() {
+          return SOURCE_TYPES.EFFECT;
+        }
         constructor(name="none", displayName="<none>", options={}) {
-          super({name:`エフェクト[${displayName || name}]`}, undefined, "", SOURCE_TYPES.EFFECT, options);
+          super({name:`エフェクト[${displayName || name}]`}, undefined, "", options);
           this._effectName = name;
           this.options.forEach((option)=>{
             let addition = {
@@ -4957,7 +4995,7 @@
               for (let effect of src.options[0].effects) {
                 effect.preparePreview(src.previewElement, src.options[0]);
               }
-              if (src.type == SOURCE_TYPES.VIDEO || src.type == SOURCE_TYPES.AUDIO) {
+              if (src.type == SOURCE_TYPES.VIDEO || src.type == SOURCE_TYPES.AUDIO || src.hasAudio()) {
                 //src.previewElement.playbackRate /= 4;
                 callbacks.start = async (src, frame)=>{
                   src.previewElement.currentTime = ((src.options[0].span[0] + frame / src.options[0].timeScale) / this.fps.video) / 1000;
